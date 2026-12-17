@@ -230,7 +230,7 @@
 <div id="toast"></div>
 
 <script type="module">
-import { SplendidGrandPiano, Soundfont, DrumMachine } from "https://unpkg.com/smplr@1.3.0/dist/index.mjs";
+import { SplendidGrandPiano, DrumMachine } from "https://unpkg.com/smplr@1.3.0/dist/index.mjs";
 
 // ═════════════════════════ PŘEKLADY ═════════════════════════
 const LANGS = [
@@ -696,6 +696,143 @@ function applyReverbLength() {
   convolver.buffer = buildImpulse(s);
 }
 
+// ═════════════════════════ SAMPLER PRO GM NÁSTROJE ═════════════════════════
+// ── SF-SAMPLER START
+// Samply z MusyngKite jsou dlouhé jen ~3 s a jejich původní smyčky jsou krátké (0,2–0,8 s),
+// takže u držených tónů je slyšet opakování vibrata. Tady se držený tón prodlužuje
+// delšími, náhodně vybranými úseky ze stabilní části samplu, které se plynule prolínají
+// (equal-power crossfade). Doznívající nástroje na konci samplu jemně dozní místo utnutí.
+const SF_BASE = "https://gleitz.github.io/midi-js-soundfonts/MusyngKite/";
+const SF_GAIN = 2.3; // srovnáno na hlasitost původního přehrávače
+const NOTE_INDEX = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function toMidiName(s) {
+  const m = /^([A-G])([b#]?)(-?\d)$/.exec(s);
+  if (!m) return null;
+  return NOTE_INDEX[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + (+m[3] + 1) * 12;
+}
+const XF_N = 64;
+const FADE_IN = Float32Array.from({ length: XF_N }, (_, i) => Math.sin(i / (XF_N - 1) * Math.PI / 2));
+const FADE_OUT = Float32Array.from({ length: XF_N }, (_, i) => Math.cos(i / (XF_N - 1) * Math.PI / 2));
+
+class SfInstrument {
+  constructor(ctx, { destination, instrument, loop = false, gain = 1 }) {
+    this.ctx = ctx; this.dest = destination; this.loop = loop; this.gain = gain;
+    this.buffers = new Map(); this.keys = []; this.voices = new Map();
+    this.load = this._load(instrument).then(() => this);
+    this._timer = setInterval(() => this._schedule(), 40);
+  }
+  async _load(name) {
+    const res = await fetch(SF_BASE + name + "-ogg.js");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const js = await res.text();
+    const re = /"([A-G][b#]?-?\d)":\s*"data:audio\/[a-z]+;base64,([^"]+)"/g;
+    const jobs = [];
+    for (let m; (m = re.exec(js));) {
+      const midi = toMidiName(m[1]);
+      if (midi === null) continue;
+      const bytes = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0));
+      jobs.push(this.ctx.decodeAudioData(bytes.buffer).then(b => this.buffers.set(midi, b)).catch(() => {}));
+    }
+    await Promise.all(jobs);
+    if (!this.buffers.size) throw new Error("no samples");
+    this.keys = [...this.buffers.keys()].sort((a, b) => a - b);
+  }
+  _nearest(note) {
+    let best = this.keys[0];
+    for (const k of this.keys) if (Math.abs(k - note) < Math.abs(best - note)) best = k;
+    return best;
+  }
+  _segment(v, offset, at, dur, fadeIn, fadeOut) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = v.buf; src.playbackRate.value = v.rate;
+    const g = this.ctx.createGain();
+    src.connect(g).connect(v.out);
+    if (fadeIn > 0) g.gain.setValueCurveAtTime(FADE_IN, at, fadeIn);
+    if (fadeOut > 0) g.gain.setValueCurveAtTime(FADE_OUT, at + dur - fadeOut, fadeOut);
+    src.start(at, offset);
+    src.stop(at + dur + 0.01);
+    v.sources.push(src);
+    src.onended = () => { v.sources = v.sources.filter(s => s !== src); };
+  }
+  start({ note, velocity = 100, stopId, time }) {
+    if (!this.keys.length) return;
+    const ctx = this.ctx, now = ctx.currentTime;
+    const t0 = Math.max(time ?? now, now);
+    const key = this._nearest(note);
+    const buf = this.buffers.get(key);
+    const rate = Math.pow(2, (note - key) / 12);
+    const vel = Math.max(1, Math.min(127, velocity)) / 127;
+    const out = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass"; lp.Q.value = 0.4;
+    lp.frequency.value = 1600 + 17000 * vel * vel;   // silnější úhoz = jasnější tón
+    out.connect(lp).connect(this.dest);
+    const level = this.gain * Math.pow(vel, 1.5);
+    out.gain.setValueAtTime(0, t0);
+    out.gain.linearRampToValueAtTime(level, t0 + 0.004);
+    const id = stopId ?? note;
+    const prev = this.voices.get(id);
+    if (prev) this._release(prev, t0);
+    const D = buf.duration / rate;                     // délka samplu v reálném čase
+    const v = { id, buf, rate, out, lp, sources: [], released: false, endAt: Infinity };
+    if (this.loop) {
+      const xf = Math.min(0.35, D * 0.15);
+      const firstEnd = t0 + D - 0.04;
+      this._segment(v, 0, t0, D - 0.04, 0, xf);
+      v.nextAt = firstEnd - xf;
+      v.lastOff = -1;
+    } else {
+      const fade = Math.min(0.6, D * 0.25);
+      this._segment(v, 0, t0, D - 0.01, 0, fade);
+      v.endAt = t0 + D;
+      setTimeout(() => this._cleanup(v), (v.endAt - now) * 1000 + 100);
+    }
+    this.voices.set(id, v);
+  }
+  _schedule() {
+    if (!this.loop) return;
+    const horizon = this.ctx.currentTime + 0.3;
+    for (const v of this.voices.values()) {
+      while (!v.released && v.nextAt < horizon) {
+        const bd = v.buf.duration;
+        const ra = bd * 0.42, rb = bd - 0.04;          // stabilní část samplu (po náběhu)
+        const gb = Math.min(1.2, (rb - ra) * 0.75);    // délka úseku v samplu
+        let off;
+        do { off = ra + Math.random() * (rb - ra - gb); } while (v.lastOff >= 0 && Math.abs(off - v.lastOff) < gb * 0.25 && Math.random() < 0.9);
+        v.lastOff = off;
+        const gr = gb / v.rate, xf = Math.min(0.35, gr / 3);
+        this._segment(v, off, v.nextAt, gr, xf, xf);
+        v.nextAt += gr - xf;
+      }
+    }
+  }
+  _release(v, at) {
+    if (v.released && v.relAt <= at) return;
+    v.released = true; v.relAt = at;
+    const R = this.loop ? 0.3 : 0.25;
+    const p = v.out.gain;
+    try { p.cancelAndHoldAtTime(at); } catch { p.cancelScheduledValues(at); }
+    p.setTargetAtTime(0, at, R / 3);
+    v.endAt = Math.min(v.endAt, at + R * 1.8);
+    for (const s of v.sources) try { s.stop(v.endAt); } catch {}
+    setTimeout(() => this._cleanup(v), Math.max(0, (v.endAt - this.ctx.currentTime) * 1000) + 100);
+  }
+  _cleanup(v) {
+    if (this.voices.get(v.id) === v) this.voices.delete(v.id);
+    setTimeout(() => { try { v.out.disconnect(); v.lp.disconnect(); } catch {} }, 200);
+  }
+  stop(target) {
+    const now = this.ctx.currentTime;
+    if (target === undefined) { for (const v of this.voices.values()) this._release(v, now); return; }
+    const id = typeof target === "object" ? target.stopId : target;
+    const at = typeof target === "object" && target.time != null ? Math.max(target.time, now) : now;
+    if (id === undefined) { for (const v of this.voices.values()) this._release(v, at); return; }
+    const v = this.voices.get(id);
+    if (v) this._release(v, at);
+  }
+}
+// ── SF-SAMPLER END
+
 // ═════════════════════════ NÁSTROJE ═════════════════════════
 const instCache = new Map(), kitCache = new Map();
 let mainInst = null, layerInst = null, currentKit = null;
@@ -714,7 +851,7 @@ function getInstrument(id) {
   const def = INSTRUMENTS.find(i => i.id === id);
   const inst = def.type === "piano"
     ? new SplendidGrandPiano(ctx, { destination: keysBus, decayTime: 0.45, volume: 100 })
-    : new Soundfont(ctx, { destination: keysBus, instrument: def.sf, kit: "MusyngKite", loadLoopData: !!def.loop, volume: 95 });
+    : new SfInstrument(ctx, { destination: keysBus, instrument: def.sf, loop: !!def.loop, gain: SF_GAIN });
   const entry = { id, inst, ready: false, promise: null };
   setLoading(1);
   entry.promise = inst.load.then(() => { entry.ready = true; })
