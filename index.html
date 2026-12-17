@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDI Piano &amp; Drums</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --panel2: #252932; --line: #333845;
+    --text: #e8e6e1; --muted: #9a9ea8; --accent: #e0a85a; --accent2: #6fb3c9;
+    --ok: #7cc48a; --warn: #e07a5a; --rec: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 14px 28px;
+    border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .status { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 14px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); display: inline-block; flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .spacer { flex: 1; }
+  nav.tabs { display: flex; gap: 4px; padding: 0 28px; border-bottom: 1px solid var(--line); }
+  nav.tabs button { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+    padding: 12px 16px; color: var(--muted); font-weight: 600; }
+  nav.tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+  nav.tabs .badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 10px;
+    background: var(--panel2); font-size: 12px; color: var(--muted); }
+  main { padding: 22px 28px 40px; max-width: 1400px; margin: 0 auto; }
+  .view[hidden] { display: none; }
+  .grid { display: grid; grid-template-columns: 1fr 340px; gap: 22px; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 22px; }
+  section.card h2 { margin: 0 0 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); font-weight: 600; }
+  label.row { display: grid; grid-template-columns: 130px 1fr 52px; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; }
+  label.row.sel { grid-template-columns: 130px 1fr; }
+  select, button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 10px; }
+  select { min-width: 0; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); color: #1a1408; border: none; font-weight: 650; padding: 10px 18px; }
+  button.small { padding: 5px 10px; font-size: 13px; }
+  #recBtn { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+  #recBtn .rdot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); }
+  #recBtn.recording { background: var(--rec); border-color: var(--rec); color: #fff; }
+  #recBtn.recording .rdot { background: #fff; border-radius: 2px; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .val { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+
+  /* pady */
+  .pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .pad { aspect-ratio: 1.25; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line);
+    display: flex; flex-direction: column; justify-content: space-between; padding: 8px 9px;
+    cursor: pointer; user-select: none; transition: background .25s, box-shadow .25s, transform .05s; }
+  .pad .nm { font-size: 13px; font-weight: 600; }
+  .pad .nt { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pad.hit { background: var(--accent2); color: #08151a; box-shadow: 0 0 18px rgba(111,179,201,.6); transition: none; transform: scale(.97); }
+  .pad.hit .nt { color: #08151a; }
+  .pad.learning { outline: 2px dashed var(--accent); outline-offset: 2px; animation: blink 1s infinite; }
+  .pad.missing { opacity: .4; }
+  @keyframes blink { 50% { outline-color: transparent; } }
+
+  /* klaviatura */
+  .kbwrap { overflow-x: auto; padding-bottom: 6px; }
+  .kb { position: relative; height: 150px; min-width: 900px; user-select: none; }
+  .kb .w, .kb .b { position: absolute; top: 0; border-radius: 0 0 4px 4px; }
+  .kb .w { height: 100%; background: linear-gradient(#f4f1ea, #e6e1d6); border: 1px solid #555; z-index: 1; }
+  .kb .b { height: 62%; background: linear-gradient(#2a2a2a, #111); z-index: 2; border: 1px solid #000; }
+  .kb .w.on { background: linear-gradient(#f2cf98, var(--accent)); }
+  .kb .b.on { background: linear-gradient(#b07a35, #7a5220); }
+  .kb .w.sus { background: linear-gradient(#f4e8d4, #ead6b4); }
+  .kb .b.sus { background: linear-gradient(#4a3c28, #2a2118); }
+  .kb .lbl { position: absolute; bottom: 4px; width: 100%; text-align: center; font-size: 9px; color: #888; }
+
+  .pedal { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+  .pedal .dot { background: #444; }
+  .pedal.on .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .log { font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); background: var(--panel2);
+    border-radius: 6px; padding: 8px 10px; height: 118px; overflow: hidden; white-space: pre; }
+  .progress { height: 4px; background: var(--panel2); border-radius: 2px; overflow: hidden; margin-top: 10px; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 10px; background: var(--panel2); color: var(--muted); margin-left: 6px; text-transform: none; letter-spacing: 0; }
+
+  /* nahrávky */
+  .songs { display: flex; flex-direction: column; gap: 10px; }
+  .song { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+    display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
+  .song.playing { border-color: var(--accent); }
+  .song .playbtn { grid-row: span 2; width: 46px; height: 46px; border-radius: 50%; padding: 0; font-size: 18px;
+    background: var(--accent); color: #1a1408; border: none; }
+  .song .name { font-weight: 650; font-size: 16px; overflow-wrap: anywhere; }
+  .song .meta { color: var(--muted); font-size: 13px; }
+  .song .bar { grid-column: 1 / -1; height: 4px; background: var(--bg); border-radius: 2px; overflow: hidden; }
+  .song .bar > div { height: 100%; width: 0; background: var(--accent); }
+  .song .actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+  .empty { color: var(--muted); padding: 22px 4px; }
+  .shared { border-color: var(--accent2); }
+  .shared h2 { color: var(--accent2) !important; }
+
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0;
+    background: #2f3440; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px;
+    max-width: min(560px, 90vw); transition: opacity .2s, transform .2s; z-index: 60; pointer-events: none; font-size: 14px; }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #startOverlay { position: fixed; inset: 0; background: rgba(10,11,14,.92); display: flex; align-items: center;
+    justify-content: center; z-index: 50; }
+  #startOverlay .box { text-align: center; max-width: 460px; padding: 30px; }
+  #startOverlay h2 { font-size: 26px; margin: 0 0 10px; }
+  #startOverlay p { color: var(--muted); margin: 0 0 22px; }
+  #startOverlay select { margin-top: 20px; }
+</style>
+</head>
+<body>
+
+<div id="startOverlay">
+  <div class="box">
+    <h2>🎹 <span data-i18n="title"></span></h2>
+    <p data-i18n="startText"></p>
+    <button class="primary" id="startBtn" data-i18n="startBtn"></button>
+    <p class="hint" style="margin-top:18px" data-i18n="startHint"></p>
+    <select id="langSel2" aria-label="Language"></select>
+  </div>
+</div>
+
+<header>
+  <h1 data-i18n="title"></h1>
+  <div class="status"><span class="dot" id="midiDot"></span><span id="midiStatus"></span></div>
+  <div class="status"><span id="loadStatus"></span></div>
+  <div class="spacer"></div>
+  <button id="recBtn"><span class="rdot"></span><span id="recLbl"></span></button>
+  <div class="pedal" id="pedalInd"><span class="dot"></span> <span data-i18n="sustain"></span></div>
+  <button id="panicBtn" data-i18n="panic"></button>
+  <select id="langSel" aria-label="Language"></select>
+</header>
+
+<nav class="tabs">
+  <button data-tab="play" class="active" data-i18n="tabPlay"></button>
+  <button data-tab="songs"><span data-i18n="tabSongs"></span><span class="badge" id="songCount">0</span></button>
+</nav>
+
+<main>
+  <!-- ─────────── HRÁT ─────────── -->
+  <div class="view" id="view-play">
+    <div class="grid">
+      <div>
+        <section class="card">
+          <h2 data-i18n="secKeys"></h2>
+          <div class="kbwrap"><div class="kb" id="kb"></div></div>
+          <p class="hint" id="keysHint"></p>
+        </section>
+
+        <section class="card">
+          <h2 data-i18n="secPads"></h2>
+          <div class="pads" id="pads"></div>
+          <p class="hint" data-i18n="padsHint"></p>
+          <div style="display:flex; gap:10px; margin-top:12px; flex-wrap:wrap">
+            <button id="learnBtn"></button>
+            <button id="resetPadsBtn" data-i18n="learnReset"></button>
+          </div>
+        </section>
+      </div>
+
+      <div>
+        <section class="card">
+          <h2 data-i18n="secSound"></h2>
+          <label class="row sel"><span data-i18n="instrument"></span>
+            <select id="instSel"></select></label>
+          <label class="row sel"><span data-i18n="layer"></span>
+            <select id="layerSel"></select></label>
+          <label class="row"><span data-i18n="layerVol"></span>
+            <input type="range" id="layerVol" min="0" max="100" value="45"><span class="val" id="layerVolV"></span></label>
+          <label class="row sel"><span data-i18n="transpose"></span>
+            <select id="transSel"></select></label>
+          <div class="progress"><div id="prog"></div></div>
+        </section>
+
+        <section class="card">
+          <h2 data-i18n="secDrums"></h2>
+          <label class="row sel"><span data-i18n="kit"></span>
+            <select id="kitSel"></select></label>
+          <label class="row sel"><span data-i18n="padCh"></span>
+            <select id="drumChSel"></select></label>
+          <label class="row"><span data-i18n="drumVol"></span>
+            <input type="range" id="drumVol" min="0" max="100" value="80"><span class="val" id="drumVolV"></span></label>
+        </section>
+
+        <section class="card">
+          <h2 data-i18n="secMix"></h2>
+          <label class="row"><span data-i18n="volume"></span>
+            <input type="range" id="masterVol" min="0" max="100" value="80"><span class="val" id="masterVolV"></span></label>
+          <label class="row"><span data-i18n="reverb"></span>
+            <input type="range" id="revAmt" min="0" max="100" value="22"><span class="val" id="revAmtV"></span></label>
+          <label class="row"><span data-i18n="reverbLen"></span>
+            <input type="range" id="revLen" min="10" max="50" value="24"><span class="val" id="revLenV"></span></label>
+          <label class="row"><span data-i18n="velocity"></span>
+            <input type="range" id="velCurve" min="0" max="100" value="50"><span class="val" id="velCurveV"></span></label>
+          <p class="hint" data-i18n="velHint"></p>
+        </section>
+
+        <section class="card">
+          <h2><span data-i18n="secMidi"></span> <span class="tag" id="devCount"></span></h2>
+          <div class="log" id="log"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─────────── NAHRÁVKY ─────────── -->
+  <div class="view" id="view-songs" hidden>
+    <section class="card shared" id="sharedCard" hidden>
+      <h2 data-i18n="sharedTitle"></h2>
+      <div class="songs" id="sharedList"></div>
+    </section>
+    <section class="card">
+      <h2 data-i18n="songsTitle"></h2>
+      <div class="songs" id="songList"></div>
+      <div style="display:flex; gap:10px; margin-top:16px; flex-wrap:wrap">
+        <button id="openFileBtn" data-i18n="openFile"></button>
+        <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      </div>
+      <p class="hint" data-i18n="shareHint"></p>
+    </section>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script type="module">
+import { SplendidGrandPiano, Soundfont, DrumMachine } from "https://unpkg.com/smplr@1.3.0/dist/index.mjs";
+
+// ═════════════════════════ PŘEKLADY ═════════════════════════
+const LANGS = [
+  ["cs", "Čeština"], ["en", "English"], ["de", "Deutsch"], ["es", "Español"], ["fr", "Français"],
+  ["it", "Italiano"], ["pt", "Português"], ["pl", "Polski"], ["uk", "Українська"], ["zh", "中文"], ["ja", "日本語"],
+];
+const I18N = {
+cs: {
+  title: "MIDI Piano & Bicí", startText: "Prohlížeč potřebuje jedno kliknutí, než smí začít hrát zvuk. Pak připoj (nebo nech připojené) své MIDI zařízení.",
+  startBtn: "Spustit", startHint: "Funguje v Chrome a Edge. Při prvním spuštění se stáhnou zvukové samply (pár MB).",
+  midiWait: "MIDI: čekám…", midiNone: "MIDI: žádné zařízení – připoj ho", midiUnsupported: "Tento prohlížeč nepodporuje Web MIDI – použij Chrome nebo Edge",
+  midiDenied: "Přístup k MIDI byl zamítnut", devices: "Zařízení: {n}", loading: "Načítám zvuky", sustain: "Sustain pedál", panic: "Ztlumit vše",
+  tabPlay: "Hrát", tabSongs: "Nahrávky", secKeys: "Klávesy",
+  keysHint: "Hraj na MIDI klávesách, myší, nebo z klávesnice počítače: {keys} (oktáva dolů/nahoru: {oct}, sustain: mezerník).",
+  secPads: "Bicí pady", padsHint: "Pady se poznají automaticky podle MIDI kanálu bicích (většinou kanál 10). Když tvoje pady posílají něco jiného, klikni na Naučit pady, pak klikni na pad tady na obrazovce a uhoď do fyzického padu. Klávesy počítače: 1–8.",
+  learn: "Naučit pady", learnDone: "Hotovo (ukončit učení)", learnReset: "Zrušit naučené", learnLog: "Učení: klikni na pad na obrazovce, pak uhoď do fyzického padu.",
+  learnedLog: "✓ naučeno: kanál {ch}, nota {note} → {pad}", learnCleared: "Naučené pady smazány.", kitMissing: "Tato souprava tento zvuk nemá",
+  secSound: "Zvuk kláves", instrument: "Nástroj", layer: "Vrstva navíc", none: "— žádná —", layerVol: "Hlasitost vrstvy", transpose: "Transpozice", semis: "{n} půltónů",
+  secDrums: "Bicí", kit: "Souprava", padCh: "Kanál padů", chStd: "Kanál 10 (standard)", ch: "Kanál {n}", onlyLearned: "Jen naučené pady", drumVol: "Hlasitost bicích",
+  secMix: "Mix", volume: "Hlasitost", reverb: "Ozvěna (sál)", reverbLen: "Délka ozvěny", velocity: "Citlivost úhozu",
+  velHint: "Vlevo = i lehký úhoz zní plně, vpravo = víc dynamiky (potřebuješ uhodit silněji).", velSoft: "lehká", velMid: "střední", velHard: "tvrdá",
+  secMidi: "MIDI zprávy", logCh: "kan", logNote: "nota", logVel: "síla", loadError: "Chyba načítání: {name}",
+  rec: "Nahrávat", recStop: "Stop", recWait: "Nahrávám – začni hrát…", recSaved: "Uloženo do Nahrávek: {name}", recEmpty: "Nic se nenahrálo.",
+  songsTitle: "Moje nahrávky", songsEmpty: "Zatím žádné nahrávky. Klikni nahoře na Nahrávat a hraj.", songName: "Písnička {n}",
+  play: "Přehrát", stop: "Stop", rename: "Přejmenovat", del: "Smazat", delConfirm: "Smazat „{name}“?", renamePrompt: "Název písničky:",
+  copyLink: "Kopírovat odkaz", linkCopied: "Odkaz zkopírován", linkLocal: "Pozor: aplikace je otevřená ze souboru v tvém počítači, takže odkaz ostatním zafunguje, až bude aplikace na internetu (např. GitHub Pages). Zvuk (WAV) můžeš poslat kamkoli hned.",
+  dlAudio: "Stáhnout zvuk (WAV)", exporting: "Nahrávám zvuk… {p} %", dlFile: "Uložit soubor písně", openFile: "Otevřít soubor písně",
+  sharedTitle: "Někdo s tebou sdílel písničku", saveMine: "Uložit do mých nahrávek", savedMine: "Uloženo",
+  badLink: "Odkaz na písničku je poškozený nebo neúplný.", badFile: "Tohle není platný soubor písně.", notesCount: "not: {n}",
+  shareHint: "Odkaz obsahuje celou písničku – kdo ho otevře, uslyší ji stejnými nástroji. Soubor WAV pošleš kamkoli (WhatsApp, e-mail…).",
+  inst: ["Koncertní křídlo","Pianino (jasnější)","Elektrické piano","Elektrické piano 2","Smyčce","Pomalé smyčce","Chrámové varhany","Hammond varhany","Teplý pad","Sbor","Vibrafon","Marimba","Kytara (nylon)","Harfa","Flétna","Violoncello","Kontrabas"],
+  kit0: "LinnDrum (akustická)",
+  pads: ["Kopák","Virbl","Rim / stick","Tlesknutí","Hi-hat zavř.","Hi-hat pedál","Hi-hat otev.","Crash","Tom vysoký","Tom střední","Tom nízký","Ride","Tamburína","Kravský zvon","Conga vysoká","Conga nízká"],
+},
+en: {
+  title: "MIDI Piano & Drums", startText: "Your browser needs one click before it may play sound. Then connect (or keep connected) your MIDI device.",
+  startBtn: "Start", startHint: "Works in Chrome and Edge. Sound samples (a few MB) download on first start.",
+  midiWait: "MIDI: waiting…", midiNone: "MIDI: no device – connect one", midiUnsupported: "This browser doesn't support Web MIDI – use Chrome or Edge",
+  midiDenied: "MIDI access was denied", devices: "Devices: {n}", loading: "Loading sounds", sustain: "Sustain pedal", panic: "Stop all sound",
+  tabPlay: "Play", tabSongs: "Recordings", secKeys: "Keys",
+  keysHint: "Play on your MIDI keys, with the mouse, or on the computer keyboard: {keys} (octave down/up: {oct}, sustain: space).",
+  secPads: "Drum pads", padsHint: "Pads are detected automatically by the drum MIDI channel (usually channel 10). If your pads send something else, click Learn pads, click a pad on screen, then hit the physical pad. Computer keys: 1–8.",
+  learn: "Learn pads", learnDone: "Done learning", learnReset: "Clear learned pads", learnLog: "Learning: click a pad on screen, then hit a physical pad.",
+  learnedLog: "✓ learned: channel {ch}, note {note} → {pad}", learnCleared: "Learned pads cleared.", kitMissing: "This kit doesn't have this sound",
+  secSound: "Keyboard sound", instrument: "Instrument", layer: "Extra layer", none: "— none —", layerVol: "Layer volume", transpose: "Transpose", semis: "{n} semitones",
+  secDrums: "Drums", kit: "Kit", padCh: "Pad channel", chStd: "Channel 10 (standard)", ch: "Channel {n}", onlyLearned: "Learned pads only", drumVol: "Drum volume",
+  secMix: "Mix", volume: "Volume", reverb: "Reverb (hall)", reverbLen: "Reverb length", velocity: "Touch sensitivity",
+  velHint: "Left = even a light touch sounds full, right = more dynamics (you need to play harder).", velSoft: "light", velMid: "medium", velHard: "hard",
+  secMidi: "MIDI messages", logCh: "ch", logNote: "note", logVel: "vel", loadError: "Failed to load {name}",
+  rec: "Record", recStop: "Stop", recWait: "Recording – start playing…", recSaved: "Saved to Recordings: {name}", recEmpty: "Nothing was recorded.",
+  songsTitle: "My recordings", songsEmpty: "No recordings yet. Press Record at the top and play.", songName: "Song {n}",
+  play: "Play", stop: "Stop", rename: "Rename", del: "Delete", delConfirm: "Delete “{name}”?", renamePrompt: "Song name:",
+  copyLink: "Copy link", linkCopied: "Link copied", linkLocal: "Note: the app is opened from a file on your computer, so the link will work for others once the app is online (e.g. GitHub Pages). You can send the audio (WAV) anywhere right away.",
+  dlAudio: "Download audio (WAV)", exporting: "Recording audio… {p}%", dlFile: "Save song file", openFile: "Open song file",
+  sharedTitle: "Someone shared a song with you", saveMine: "Save to my recordings", savedMine: "Saved",
+  badLink: "The song link is damaged or incomplete.", badFile: "This isn't a valid song file.", notesCount: "{n} notes",
+  shareHint: "The link contains the whole song – whoever opens it hears it with the same instruments. The WAV file can be sent anywhere (WhatsApp, email…).",
+  inst: ["Concert grand","Upright piano (brighter)","Electric piano","Electric piano 2","Strings","Slow strings","Church organ","Hammond organ","Warm pad","Choir","Vibraphone","Marimba","Nylon guitar","Harp","Flute","Cello","Double bass"],
+  kit0: "LinnDrum (acoustic)",
+  pads: ["Kick","Snare","Rim / stick","Clap","Hi-hat closed","Hi-hat pedal","Hi-hat open","Crash","High tom","Mid tom","Low tom","Ride","Tambourine","Cowbell","High conga","Low conga"],
+},
+de: {
+  title: "MIDI-Klavier & Drums", startText: "Dein Browser braucht einen Klick, bevor er Ton abspielen darf. Dann schließe dein MIDI-Gerät an (oder lass es angeschlossen).",
+  startBtn: "Starten", startHint: "Funktioniert in Chrome und Edge. Beim ersten Start werden Klang-Samples (einige MB) geladen.",
+  midiWait: "MIDI: warte…", midiNone: "MIDI: kein Gerät – bitte anschließen", midiUnsupported: "Dieser Browser unterstützt kein Web MIDI – nutze Chrome oder Edge",
+  midiDenied: "MIDI-Zugriff wurde verweigert", devices: "Geräte: {n}", loading: "Lade Klänge", sustain: "Haltepedal", panic: "Alles stumm",
+  tabPlay: "Spielen", tabSongs: "Aufnahmen", secKeys: "Tasten",
+  keysHint: "Spiele auf deinen MIDI-Tasten, mit der Maus oder der Computertastatur: {keys} (Oktave runter/hoch: {oct}, Haltepedal: Leertaste).",
+  secPads: "Drum-Pads", padsHint: "Pads werden automatisch über den Drum-MIDI-Kanal erkannt (meist Kanal 10). Senden deine Pads etwas anderes, klicke auf „Pads anlernen“, dann auf ein Pad am Bildschirm und schlage auf das echte Pad. Computertasten: 1–8.",
+  learn: "Pads anlernen", learnDone: "Anlernen beenden", learnReset: "Angelernte Pads löschen", learnLog: "Anlernen: Klicke ein Pad am Bildschirm an, dann schlage auf ein echtes Pad.",
+  learnedLog: "✓ angelernt: Kanal {ch}, Note {note} → {pad}", learnCleared: "Angelernte Pads gelöscht.", kitMissing: "Dieses Kit hat diesen Klang nicht",
+  secSound: "Tastenklang", instrument: "Instrument", layer: "Zusätzliche Ebene", none: "— keine —", layerVol: "Lautstärke Ebene", transpose: "Transposition", semis: "{n} Halbtöne",
+  secDrums: "Schlagzeug", kit: "Kit", padCh: "Pad-Kanal", chStd: "Kanal 10 (Standard)", ch: "Kanal {n}", onlyLearned: "Nur angelernte Pads", drumVol: "Lautstärke Drums",
+  secMix: "Mix", volume: "Lautstärke", reverb: "Hall (Saal)", reverbLen: "Halldauer", velocity: "Anschlagdynamik",
+  velHint: "Links = auch leichter Anschlag klingt voll, rechts = mehr Dynamik (stärker anschlagen).", velSoft: "leicht", velMid: "mittel", velHard: "hart",
+  secMidi: "MIDI-Nachrichten", logCh: "Kan", logNote: "Note", logVel: "Vel", loadError: "Fehler beim Laden: {name}",
+  rec: "Aufnehmen", recStop: "Stopp", recWait: "Aufnahme – fang an zu spielen…", recSaved: "In Aufnahmen gespeichert: {name}", recEmpty: "Es wurde nichts aufgenommen.",
+  songsTitle: "Meine Aufnahmen", songsEmpty: "Noch keine Aufnahmen. Drücke oben auf Aufnehmen und spiel los.", songName: "Song {n}",
+  play: "Abspielen", stop: "Stopp", rename: "Umbenennen", del: "Löschen", delConfirm: "„{name}“ löschen?", renamePrompt: "Name des Songs:",
+  copyLink: "Link kopieren", linkCopied: "Link kopiert", linkLocal: "Hinweis: Die App ist als Datei von deinem Computer geöffnet. Der Link funktioniert für andere erst, wenn die App online ist (z. B. GitHub Pages). Audio (WAV) kannst du sofort überallhin senden.",
+  dlAudio: "Audio herunterladen (WAV)", exporting: "Nehme Audio auf… {p} %", dlFile: "Songdatei speichern", openFile: "Songdatei öffnen",
+  sharedTitle: "Jemand hat einen Song mit dir geteilt", saveMine: "In meinen Aufnahmen speichern", savedMine: "Gespeichert",
+  badLink: "Der Song-Link ist beschädigt oder unvollständig.", badFile: "Das ist keine gültige Songdatei.", notesCount: "{n} Noten",
+  shareHint: "Der Link enthält den ganzen Song – wer ihn öffnet, hört ihn mit denselben Instrumenten. Die WAV-Datei kannst du überallhin senden (WhatsApp, E-Mail…).",
+  inst: ["Konzertflügel","Klavier (heller)","E-Piano","E-Piano 2","Streicher","Langsame Streicher","Kirchenorgel","Hammond-Orgel","Warmer Pad","Chor","Vibraphon","Marimba","Nylongitarre","Harfe","Flöte","Cello","Kontrabass"],
+  kit0: "LinnDrum (akustisch)",
+  pads: ["Bassdrum","Snare","Rim / Stick","Klatschen","Hi-Hat zu","Hi-Hat Pedal","Hi-Hat offen","Crash","Tom hoch","Tom mittel","Tom tief","Ride","Tamburin","Kuhglocke","Conga hoch","Conga tief"],
+},
+es: {
+  title: "Piano MIDI y batería", startText: "Tu navegador necesita un clic antes de poder reproducir sonido. Luego conecta (o deja conectado) tu dispositivo MIDI.",
+  startBtn: "Empezar", startHint: "Funciona en Chrome y Edge. La primera vez se descargan las muestras de sonido (unos MB).",
+  midiWait: "MIDI: esperando…", midiNone: "MIDI: ningún dispositivo – conecta uno", midiUnsupported: "Este navegador no admite Web MIDI – usa Chrome o Edge",
+  midiDenied: "Se denegó el acceso a MIDI", devices: "Dispositivos: {n}", loading: "Cargando sonidos", sustain: "Pedal de sustain", panic: "Silenciar todo",
+  tabPlay: "Tocar", tabSongs: "Grabaciones", secKeys: "Teclado",
+  keysHint: "Toca con tu teclado MIDI, con el ratón o con el teclado del ordenador: {keys} (octava abajo/arriba: {oct}, sustain: espacio).",
+  secPads: "Pads de batería", padsHint: "Los pads se detectan automáticamente por el canal MIDI de batería (normalmente el 10). Si tus pads envían otra cosa, pulsa «Aprender pads», haz clic en un pad en pantalla y golpea el pad físico. Teclas del ordenador: 1–8.",
+  learn: "Aprender pads", learnDone: "Terminar", learnReset: "Borrar pads aprendidos", learnLog: "Aprendizaje: haz clic en un pad en pantalla y luego golpea un pad físico.",
+  learnedLog: "✓ aprendido: canal {ch}, nota {note} → {pad}", learnCleared: "Pads aprendidos borrados.", kitMissing: "Este kit no tiene este sonido",
+  secSound: "Sonido del teclado", instrument: "Instrumento", layer: "Capa extra", none: "— ninguna —", layerVol: "Volumen de la capa", transpose: "Transposición", semis: "{n} semitonos",
+  secDrums: "Batería", kit: "Kit", padCh: "Canal de pads", chStd: "Canal 10 (estándar)", ch: "Canal {n}", onlyLearned: "Solo pads aprendidos", drumVol: "Volumen de batería",
+  secMix: "Mezcla", volume: "Volumen", reverb: "Reverberación (sala)", reverbLen: "Duración de la reverb", velocity: "Sensibilidad al tacto",
+  velHint: "Izquierda = incluso un toque suave suena lleno, derecha = más dinámica (hay que tocar más fuerte).", velSoft: "suave", velMid: "media", velHard: "dura",
+  secMidi: "Mensajes MIDI", logCh: "can", logNote: "nota", logVel: "vel", loadError: "Error al cargar {name}",
+  rec: "Grabar", recStop: "Parar", recWait: "Grabando – empieza a tocar…", recSaved: "Guardado en Grabaciones: {name}", recEmpty: "No se grabó nada.",
+  songsTitle: "Mis grabaciones", songsEmpty: "Aún no hay grabaciones. Pulsa Grabar arriba y toca.", songName: "Canción {n}",
+  play: "Reproducir", stop: "Parar", rename: "Renombrar", del: "Eliminar", delConfirm: "¿Eliminar «{name}»?", renamePrompt: "Nombre de la canción:",
+  copyLink: "Copiar enlace", linkCopied: "Enlace copiado", linkLocal: "Nota: la app está abierta desde un archivo de tu ordenador, así que el enlace funcionará para otros cuando la app esté en línea (p. ej. GitHub Pages). El audio (WAV) puedes enviarlo ya a cualquier sitio.",
+  dlAudio: "Descargar audio (WAV)", exporting: "Grabando audio… {p} %", dlFile: "Guardar archivo de canción", openFile: "Abrir archivo de canción",
+  sharedTitle: "Alguien ha compartido una canción contigo", saveMine: "Guardar en mis grabaciones", savedMine: "Guardada",
+  badLink: "El enlace de la canción está dañado o incompleto.", badFile: "No es un archivo de canción válido.", notesCount: "{n} notas",
+  shareHint: "El enlace contiene toda la canción: quien lo abra la oirá con los mismos instrumentos. El archivo WAV se puede enviar a cualquier sitio (WhatsApp, correo…).",
+  inst: ["Piano de cola","Piano vertical (brillante)","Piano eléctrico","Piano eléctrico 2","Cuerdas","Cuerdas lentas","Órgano de iglesia","Órgano Hammond","Pad cálido","Coro","Vibráfono","Marimba","Guitarra de nailon","Arpa","Flauta","Violonchelo","Contrabajo"],
+  kit0: "LinnDrum (acústica)",
+  pads: ["Bombo","Caja","Aro / stick","Palmas","Hi-hat cerrado","Hi-hat pedal","Hi-hat abierto","Crash","Tom agudo","Tom medio","Tom grave","Ride","Pandereta","Cencerro","Conga aguda","Conga grave"],
+},
+fr: {
+  title: "Piano MIDI & batterie", startText: "Ton navigateur a besoin d’un clic avant de pouvoir jouer du son. Ensuite, branche (ou laisse branché) ton appareil MIDI.",
+  startBtn: "Démarrer", startHint: "Fonctionne dans Chrome et Edge. Les échantillons sonores (quelques Mo) sont téléchargés au premier lancement.",
+  midiWait: "MIDI : en attente…", midiNone: "MIDI : aucun appareil – branche-en un", midiUnsupported: "Ce navigateur ne prend pas en charge Web MIDI – utilise Chrome ou Edge",
+  midiDenied: "L’accès MIDI a été refusé", devices: "Appareils : {n}", loading: "Chargement des sons", sustain: "Pédale de sustain", panic: "Tout couper",
+  tabPlay: "Jouer", tabSongs: "Enregistrements", secKeys: "Clavier",
+  keysHint: "Joue sur ton clavier MIDI, à la souris ou au clavier de l’ordinateur : {keys} (octave −/+ : {oct}, sustain : espace).",
+  secPads: "Pads de batterie", padsHint: "Les pads sont détectés automatiquement via le canal MIDI batterie (souvent le canal 10). Si tes pads envoient autre chose, clique sur « Apprendre les pads », clique sur un pad à l’écran puis frappe le pad physique. Touches de l’ordinateur : 1–8.",
+  learn: "Apprendre les pads", learnDone: "Terminer l’apprentissage", learnReset: "Effacer les pads appris", learnLog: "Apprentissage : clique sur un pad à l’écran, puis frappe un pad physique.",
+  learnedLog: "✓ appris : canal {ch}, note {note} → {pad}", learnCleared: "Pads appris effacés.", kitMissing: "Ce kit n’a pas ce son",
+  secSound: "Son du clavier", instrument: "Instrument", layer: "Couche supplémentaire", none: "— aucune —", layerVol: "Volume de la couche", transpose: "Transposition", semis: "{n} demi-tons",
+  secDrums: "Batterie", kit: "Kit", padCh: "Canal des pads", chStd: "Canal 10 (standard)", ch: "Canal {n}", onlyLearned: "Pads appris uniquement", drumVol: "Volume batterie",
+  secMix: "Mixage", volume: "Volume", reverb: "Réverbération (salle)", reverbLen: "Durée de la réverb", velocity: "Sensibilité au toucher",
+  velHint: "À gauche = même un toucher léger sonne plein, à droite = plus de nuances (il faut jouer plus fort).", velSoft: "léger", velMid: "moyen", velHard: "dur",
+  secMidi: "Messages MIDI", logCh: "can", logNote: "note", logVel: "vél", loadError: "Échec du chargement : {name}",
+  rec: "Enregistrer", recStop: "Arrêter", recWait: "Enregistrement – commence à jouer…", recSaved: "Enregistré : {name}", recEmpty: "Rien n’a été enregistré.",
+  songsTitle: "Mes enregistrements", songsEmpty: "Aucun enregistrement. Appuie sur Enregistrer en haut et joue.", songName: "Morceau {n}",
+  play: "Lire", stop: "Arrêter", rename: "Renommer", del: "Supprimer", delConfirm: "Supprimer « {name} » ?", renamePrompt: "Nom du morceau :",
+  copyLink: "Copier le lien", linkCopied: "Lien copié", linkLocal: "Remarque : l’app est ouverte depuis un fichier de ton ordinateur, le lien ne fonctionnera pour les autres qu’une fois l’app en ligne (p. ex. GitHub Pages). L’audio (WAV) peut être envoyé partout dès maintenant.",
+  dlAudio: "Télécharger l’audio (WAV)", exporting: "Enregistrement audio… {p} %", dlFile: "Enregistrer le fichier du morceau", openFile: "Ouvrir un fichier de morceau",
+  sharedTitle: "Quelqu’un a partagé un morceau avec toi", saveMine: "Ajouter à mes enregistrements", savedMine: "Ajouté",
+  badLink: "Le lien du morceau est endommagé ou incomplet.", badFile: "Ce n’est pas un fichier de morceau valide.", notesCount: "{n} notes",
+  shareHint: "Le lien contient tout le morceau : la personne qui l’ouvre l’entend avec les mêmes instruments. Le fichier WAV peut être envoyé partout (WhatsApp, e-mail…).",
+  inst: ["Piano à queue","Piano droit (brillant)","Piano électrique","Piano électrique 2","Cordes","Cordes lentes","Orgue d’église","Orgue Hammond","Nappe chaude","Chœur","Vibraphone","Marimba","Guitare nylon","Harpe","Flûte","Violoncelle","Contrebasse"],
+  kit0: "LinnDrum (acoustique)",
+  pads: ["Grosse caisse","Caisse claire","Cerclage / stick","Clap","Charleston fermé","Charleston pédale","Charleston ouvert","Crash","Tom aigu","Tom médium","Tom grave","Ride","Tambourin","Cloche","Conga aiguë","Conga grave"],
+},
+it: {
+  title: "Piano MIDI e batteria", startText: "Il browser ha bisogno di un clic prima di poter riprodurre suoni. Poi collega (o lascia collegato) il tuo dispositivo MIDI.",
+  startBtn: "Avvia", startHint: "Funziona in Chrome ed Edge. Al primo avvio vengono scaricati i campioni sonori (alcuni MB).",
+  midiWait: "MIDI: in attesa…", midiNone: "MIDI: nessun dispositivo – collegane uno", midiUnsupported: "Questo browser non supporta Web MIDI – usa Chrome o Edge",
+  midiDenied: "Accesso MIDI negato", devices: "Dispositivi: {n}", loading: "Caricamento suoni", sustain: "Pedale di sustain", panic: "Silenzia tutto",
+  tabPlay: "Suona", tabSongs: "Registrazioni", secKeys: "Tastiera",
+  keysHint: "Suona con la tastiera MIDI, con il mouse o con la tastiera del computer: {keys} (ottava giù/su: {oct}, sustain: spazio).",
+  secPads: "Pad batteria", padsHint: "I pad vengono riconosciuti automaticamente dal canale MIDI della batteria (di solito il 10). Se i tuoi pad inviano altro, clicca «Impara i pad», clicca un pad sullo schermo e colpisci il pad fisico. Tasti del computer: 1–8.",
+  learn: "Impara i pad", learnDone: "Fine apprendimento", learnReset: "Cancella pad appresi", learnLog: "Apprendimento: clicca un pad sullo schermo, poi colpisci un pad fisico.",
+  learnedLog: "✓ appreso: canale {ch}, nota {note} → {pad}", learnCleared: "Pad appresi cancellati.", kitMissing: "Questo kit non ha questo suono",
+  secSound: "Suono della tastiera", instrument: "Strumento", layer: "Strato aggiuntivo", none: "— nessuno —", layerVol: "Volume strato", transpose: "Trasposizione", semis: "{n} semitoni",
+  secDrums: "Batteria", kit: "Kit", padCh: "Canale dei pad", chStd: "Canale 10 (standard)", ch: "Canale {n}", onlyLearned: "Solo pad appresi", drumVol: "Volume batteria",
+  secMix: "Mix", volume: "Volume", reverb: "Riverbero (sala)", reverbLen: "Durata riverbero", velocity: "Sensibilità al tocco",
+  velHint: "Sinistra = anche un tocco leggero suona pieno, destra = più dinamica (bisogna suonare più forte).", velSoft: "leggera", velMid: "media", velHard: "dura",
+  secMidi: "Messaggi MIDI", logCh: "can", logNote: "nota", logVel: "vel", loadError: "Errore nel caricamento: {name}",
+  rec: "Registra", recStop: "Stop", recWait: "Registrazione – inizia a suonare…", recSaved: "Salvato in Registrazioni: {name}", recEmpty: "Non è stato registrato nulla.",
+  songsTitle: "Le mie registrazioni", songsEmpty: "Ancora nessuna registrazione. Premi Registra in alto e suona.", songName: "Brano {n}",
+  play: "Riproduci", stop: "Stop", rename: "Rinomina", del: "Elimina", delConfirm: "Eliminare «{name}»?", renamePrompt: "Nome del brano:",
+  copyLink: "Copia link", linkCopied: "Link copiato", linkLocal: "Nota: l’app è aperta da un file del tuo computer, quindi il link funzionerà per gli altri solo quando l’app sarà online (es. GitHub Pages). L’audio (WAV) puoi inviarlo ovunque subito.",
+  dlAudio: "Scarica audio (WAV)", exporting: "Registrazione audio… {p}%", dlFile: "Salva file del brano", openFile: "Apri file del brano",
+  sharedTitle: "Qualcuno ha condiviso un brano con te", saveMine: "Salva nelle mie registrazioni", savedMine: "Salvato",
+  badLink: "Il link del brano è danneggiato o incompleto.", badFile: "Questo non è un file di brano valido.", notesCount: "{n} note",
+  shareHint: "Il link contiene l’intero brano: chi lo apre lo sente con gli stessi strumenti. Il file WAV si può inviare ovunque (WhatsApp, e-mail…).",
+  inst: ["Pianoforte a coda","Pianoforte verticale (brillante)","Piano elettrico","Piano elettrico 2","Archi","Archi lenti","Organo da chiesa","Organo Hammond","Pad caldo","Coro","Vibrafono","Marimba","Chitarra classica","Arpa","Flauto","Violoncello","Contrabbasso"],
+  kit0: "LinnDrum (acustica)",
+  pads: ["Cassa","Rullante","Cerchio / stick","Battito di mani","Hi-hat chiuso","Hi-hat pedale","Hi-hat aperto","Crash","Tom alto","Tom medio","Tom basso","Ride","Tamburello","Campanaccio","Conga alta","Conga bassa"],
+},
+pt: {
+  title: "Piano MIDI e bateria", startText: "Seu navegador precisa de um clique antes de tocar som. Depois conecte (ou deixe conectado) seu dispositivo MIDI.",
+  startBtn: "Iniciar", startHint: "Funciona no Chrome e no Edge. Na primeira vez, as amostras de som (alguns MB) são baixadas.",
+  midiWait: "MIDI: aguardando…", midiNone: "MIDI: nenhum dispositivo – conecte um", midiUnsupported: "Este navegador não suporta Web MIDI – use Chrome ou Edge",
+  midiDenied: "O acesso ao MIDI foi negado", devices: "Dispositivos: {n}", loading: "Carregando sons", sustain: "Pedal de sustain", panic: "Silenciar tudo",
+  tabPlay: "Tocar", tabSongs: "Gravações", secKeys: "Teclado",
+  keysHint: "Toque no teclado MIDI, com o mouse ou no teclado do computador: {keys} (oitava abaixo/acima: {oct}, sustain: espaço).",
+  secPads: "Pads de bateria", padsHint: "Os pads são detectados automaticamente pelo canal MIDI de bateria (geralmente o 10). Se os seus pads enviam outra coisa, clique em “Aprender pads”, clique num pad na tela e bata no pad físico. Teclas do computador: 1–8.",
+  learn: "Aprender pads", learnDone: "Concluir", learnReset: "Apagar pads aprendidos", learnLog: "Aprendizado: clique num pad na tela e depois bata num pad físico.",
+  learnedLog: "✓ aprendido: canal {ch}, nota {note} → {pad}", learnCleared: "Pads aprendidos apagados.", kitMissing: "Este kit não tem este som",
+  secSound: "Som do teclado", instrument: "Instrumento", layer: "Camada extra", none: "— nenhuma —", layerVol: "Volume da camada", transpose: "Transposição", semis: "{n} semitons",
+  secDrums: "Bateria", kit: "Kit", padCh: "Canal dos pads", chStd: "Canal 10 (padrão)", ch: "Canal {n}", onlyLearned: "Só pads aprendidos", drumVol: "Volume da bateria",
+  secMix: "Mixagem", volume: "Volume", reverb: "Reverb (sala)", reverbLen: "Duração do reverb", velocity: "Sensibilidade ao toque",
+  velHint: "Esquerda = até um toque leve soa cheio, direita = mais dinâmica (é preciso tocar mais forte).", velSoft: "leve", velMid: "média", velHard: "forte",
+  secMidi: "Mensagens MIDI", logCh: "can", logNote: "nota", logVel: "vel", loadError: "Erro ao carregar {name}",
+  rec: "Gravar", recStop: "Parar", recWait: "Gravando – comece a tocar…", recSaved: "Salvo em Gravações: {name}", recEmpty: "Nada foi gravado.",
+  songsTitle: "Minhas gravações", songsEmpty: "Ainda não há gravações. Clique em Gravar no topo e toque.", songName: "Música {n}",
+  play: "Tocar", stop: "Parar", rename: "Renomear", del: "Excluir", delConfirm: "Excluir “{name}”?", renamePrompt: "Nome da música:",
+  copyLink: "Copiar link", linkCopied: "Link copiado", linkLocal: "Obs.: o app está aberto a partir de um arquivo no seu computador; o link só funcionará para outras pessoas quando o app estiver online (ex.: GitHub Pages). O áudio (WAV) pode ser enviado para qualquer lugar agora.",
+  dlAudio: "Baixar áudio (WAV)", exporting: "Gravando áudio… {p}%", dlFile: "Salvar arquivo da música", openFile: "Abrir arquivo de música",
+  sharedTitle: "Alguém compartilhou uma música com você", saveMine: "Salvar nas minhas gravações", savedMine: "Salva",
+  badLink: "O link da música está danificado ou incompleto.", badFile: "Este não é um arquivo de música válido.", notesCount: "{n} notas",
+  shareHint: "O link contém a música inteira – quem abrir vai ouvi-la com os mesmos instrumentos. O arquivo WAV pode ser enviado para qualquer lugar (WhatsApp, e-mail…).",
+  inst: ["Piano de cauda","Piano vertical (brilhante)","Piano elétrico","Piano elétrico 2","Cordas","Cordas lentas","Órgão de igreja","Órgão Hammond","Pad quente","Coro","Vibrafone","Marimba","Violão de nylon","Harpa","Flauta","Violoncelo","Contrabaixo"],
+  kit0: "LinnDrum (acústica)",
+  pads: ["Bumbo","Caixa","Aro / stick","Palmas","Chimbal fechado","Chimbal pedal","Chimbal aberto","Crash","Tom agudo","Tom médio","Tom grave","Ride","Pandeirola","Cowbell","Conga aguda","Conga grave"],
+},
+pl: {
+  title: "Pianino MIDI i perkusja", startText: "Przeglądarka potrzebuje jednego kliknięcia, zanim może odtwarzać dźwięk. Potem podłącz (lub zostaw podłączone) swoje urządzenie MIDI.",
+  startBtn: "Start", startHint: "Działa w Chrome i Edge. Przy pierwszym uruchomieniu pobierane są próbki dźwięku (kilka MB).",
+  midiWait: "MIDI: czekam…", midiNone: "MIDI: brak urządzenia – podłącz je", midiUnsupported: "Ta przeglądarka nie obsługuje Web MIDI – użyj Chrome lub Edge",
+  midiDenied: "Odmówiono dostępu do MIDI", devices: "Urządzenia: {n}", loading: "Ładowanie dźwięków", sustain: "Pedał sustain", panic: "Wycisz wszystko",
+  tabPlay: "Graj", tabSongs: "Nagrania", secKeys: "Klawisze",
+  keysHint: "Graj na klawiszach MIDI, myszą lub klawiaturą komputera: {keys} (oktawa w dół/w górę: {oct}, sustain: spacja).",
+  secPads: "Pady perkusyjne", padsHint: "Pady są rozpoznawane automatycznie po kanale MIDI perkusji (zwykle kanał 10). Jeśli Twoje pady wysyłają coś innego, kliknij „Naucz pady”, kliknij pad na ekranie i uderz w fizyczny pad. Klawisze komputera: 1–8.",
+  learn: "Naucz pady", learnDone: "Zakończ naukę", learnReset: "Usuń nauczone pady", learnLog: "Nauka: kliknij pad na ekranie, potem uderz w fizyczny pad.",
+  learnedLog: "✓ nauczono: kanał {ch}, nuta {note} → {pad}", learnCleared: "Nauczone pady usunięte.", kitMissing: "Ten zestaw nie ma tego dźwięku",
+  secSound: "Brzmienie klawiszy", instrument: "Instrument", layer: "Dodatkowa warstwa", none: "— brak —", layerVol: "Głośność warstwy", transpose: "Transpozycja", semis: "{n} półtonów",
+  secDrums: "Perkusja", kit: "Zestaw", padCh: "Kanał padów", chStd: "Kanał 10 (standard)", ch: "Kanał {n}", onlyLearned: "Tylko nauczone pady", drumVol: "Głośność perkusji",
+  secMix: "Mikser", volume: "Głośność", reverb: "Pogłos (sala)", reverbLen: "Długość pogłosu", velocity: "Czułość uderzenia",
+  velHint: "W lewo = nawet lekkie uderzenie brzmi pełnie, w prawo = więcej dynamiki (trzeba grać mocniej).", velSoft: "lekka", velMid: "średnia", velHard: "twarda",
+  secMidi: "Komunikaty MIDI", logCh: "kan", logNote: "nuta", logVel: "siła", loadError: "Błąd ładowania: {name}",
+  rec: "Nagrywaj", recStop: "Stop", recWait: "Nagrywanie – zacznij grać…", recSaved: "Zapisano w Nagraniach: {name}", recEmpty: "Nic nie nagrano.",
+  songsTitle: "Moje nagrania", songsEmpty: "Brak nagrań. Kliknij Nagrywaj u góry i graj.", songName: "Utwór {n}",
+  play: "Odtwórz", stop: "Stop", rename: "Zmień nazwę", del: "Usuń", delConfirm: "Usunąć „{name}”?", renamePrompt: "Nazwa utworu:",
+  copyLink: "Kopiuj link", linkCopied: "Link skopiowany", linkLocal: "Uwaga: aplikacja jest otwarta z pliku na Twoim komputerze, więc link zadziała u innych dopiero, gdy aplikacja będzie online (np. GitHub Pages). Audio (WAV) możesz wysłać od razu.",
+  dlAudio: "Pobierz audio (WAV)", exporting: "Nagrywanie audio… {p}%", dlFile: "Zapisz plik utworu", openFile: "Otwórz plik utworu",
+  sharedTitle: "Ktoś udostępnił Ci utwór", saveMine: "Zapisz w moich nagraniach", savedMine: "Zapisano",
+  badLink: "Link do utworu jest uszkodzony lub niepełny.", badFile: "To nie jest prawidłowy plik utworu.", notesCount: "nuty: {n}",
+  shareHint: "Link zawiera cały utwór – kto go otworzy, usłyszy go z tymi samymi instrumentami. Plik WAV możesz wysłać gdziekolwiek (WhatsApp, e-mail…).",
+  inst: ["Fortepian koncertowy","Pianino (jaśniejsze)","Pianino elektryczne","Pianino elektryczne 2","Smyczki","Wolne smyczki","Organy kościelne","Organy Hammonda","Ciepły pad","Chór","Wibrafon","Marimba","Gitara klasyczna","Harfa","Flet","Wiolonczela","Kontrabas"],
+  kit0: "LinnDrum (akustyczna)",
+  pads: ["Stopa","Werbel","Obręcz / stick","Klaśnięcie","Hi-hat zamknięty","Hi-hat pedał","Hi-hat otwarty","Crash","Tom wysoki","Tom średni","Tom niski","Ride","Tamburyn","Krowi dzwonek","Conga wysoka","Conga niska"],
+},
+uk: {
+  title: "MIDI-піаніно та ударні", startText: "Браузеру потрібен один клік, щоб почати відтворювати звук. Потім підключи (або залиш підключеним) свій MIDI-пристрій.",
+  startBtn: "Почати", startHint: "Працює в Chrome та Edge. Під час першого запуску завантажуються звукові семпли (кілька МБ).",
+  midiWait: "MIDI: очікування…", midiNone: "MIDI: немає пристрою – підключи його", midiUnsupported: "Цей браузер не підтримує Web MIDI – скористайся Chrome або Edge",
+  midiDenied: "Доступ до MIDI заборонено", devices: "Пристрої: {n}", loading: "Завантаження звуків", sustain: "Педаль сустейну", panic: "Вимкнути все",
+  tabPlay: "Грати", tabSongs: "Записи", secKeys: "Клавіші",
+  keysHint: "Грай на MIDI-клавішах, мишею або клавіатурою комп’ютера: {keys} (октава вниз/вгору: {oct}, сустейн: пробіл).",
+  secPads: "Барабанні пади", padsHint: "Пади розпізнаються автоматично за MIDI-каналом ударних (зазвичай канал 10). Якщо твої пади надсилають інше, натисни «Навчити пади», клацни пад на екрані й удар по фізичному паду. Клавіші комп’ютера: 1–8.",
+  learn: "Навчити пади", learnDone: "Завершити навчання", learnReset: "Скинути навчені пади", learnLog: "Навчання: клацни пад на екрані, потім удар по фізичному паду.",
+  learnedLog: "✓ навчено: канал {ch}, нота {note} → {pad}", learnCleared: "Навчені пади скинуто.", kitMissing: "У цьому наборі немає цього звуку",
+  secSound: "Звук клавіш", instrument: "Інструмент", layer: "Додатковий шар", none: "— немає —", layerVol: "Гучність шару", transpose: "Транспозиція", semis: "{n} півтонів",
+  secDrums: "Ударні", kit: "Набір", padCh: "Канал падів", chStd: "Канал 10 (стандарт)", ch: "Канал {n}", onlyLearned: "Лише навчені пади", drumVol: "Гучність ударних",
+  secMix: "Мікс", volume: "Гучність", reverb: "Реверберація (зал)", reverbLen: "Тривалість реверберації", velocity: "Чутливість удару",
+  velHint: "Ліворуч = навіть легкий удар звучить повно, праворуч = більше динаміки (треба грати сильніше).", velSoft: "легка", velMid: "середня", velHard: "жорстка",
+  secMidi: "MIDI-повідомлення", logCh: "кан", logNote: "нота", logVel: "сила", loadError: "Помилка завантаження: {name}",
+  rec: "Запис", recStop: "Стоп", recWait: "Запис – почни грати…", recSaved: "Збережено в Записах: {name}", recEmpty: "Нічого не записано.",
+  songsTitle: "Мої записи", songsEmpty: "Записів ще немає. Натисни «Запис» угорі й грай.", songName: "Пісня {n}",
+  play: "Відтворити", stop: "Стоп", rename: "Перейменувати", del: "Видалити", delConfirm: "Видалити «{name}»?", renamePrompt: "Назва пісні:",
+  copyLink: "Копіювати посилання", linkCopied: "Посилання скопійовано", linkLocal: "Увага: застосунок відкрито з файлу на твоєму комп’ютері, тож посилання запрацює для інших, лише коли застосунок буде онлайн (напр. GitHub Pages). Аудіо (WAV) можна надіслати куди завгодно вже зараз.",
+  dlAudio: "Завантажити аудіо (WAV)", exporting: "Запис аудіо… {p}%", dlFile: "Зберегти файл пісні", openFile: "Відкрити файл пісні",
+  sharedTitle: "З тобою поділилися піснею", saveMine: "Зберегти в мої записи", savedMine: "Збережено",
+  badLink: "Посилання на пісню пошкоджене або неповне.", badFile: "Це не дійсний файл пісні.", notesCount: "нот: {n}",
+  shareHint: "Посилання містить усю пісню – хто його відкриє, почує її з тими самими інструментами. Файл WAV можна надіслати куди завгодно (WhatsApp, e-mail…).",
+  inst: ["Концертний рояль","Піаніно (яскравіше)","Електропіаніно","Електропіаніно 2","Струнні","Повільні струнні","Церковний орган","Орган Хаммонд","Теплий пад","Хор","Вібрафон","Марімба","Класична гітара","Арфа","Флейта","Віолончель","Контрабас"],
+  kit0: "LinnDrum (акустична)",
+  pads: ["Бочка","Малий барабан","Обід / стік","Плескіт","Хай-хет закритий","Хай-хет педаль","Хай-хет відкритий","Креш","Том високий","Том середній","Том низький","Райд","Бубон","Ковбел","Конга висока","Конга низька"],
+},
+zh: {
+  title: "MIDI 钢琴与鼓", startText: "浏览器需要先点击一次才能播放声音。然后连接（或保持连接）你的 MIDI 设备。",
+  startBtn: "开始", startHint: "适用于 Chrome 和 Edge。首次启动时会下载音色采样（几 MB）。",
+  midiWait: "MIDI：等待中…", midiNone: "MIDI：未检测到设备，请连接", midiUnsupported: "此浏览器不支持 Web MIDI，请使用 Chrome 或 Edge",
+  midiDenied: "MIDI 访问被拒绝", devices: "设备：{n}", loading: "正在加载音色", sustain: "延音踏板", panic: "全部静音",
+  tabPlay: "演奏", tabSongs: "录音", secKeys: "键盘",
+  keysHint: "用 MIDI 键盘、鼠标或电脑键盘演奏：{keys}（降/升八度：{oct}，延音：空格）。",
+  secPads: "鼓垫", padsHint: "鼓垫会根据鼓的 MIDI 通道自动识别（通常为第 10 通道）。如果你的鼓垫发送的是其他信号，请点击“学习鼓垫”，先点屏幕上的鼓垫，再敲击实体鼓垫。电脑按键：1–8。",
+  learn: "学习鼓垫", learnDone: "完成学习", learnReset: "清除已学习的鼓垫", learnLog: "学习模式：先点屏幕上的鼓垫，再敲击实体鼓垫。",
+  learnedLog: "✓ 已学习：通道 {ch}，音符 {note} → {pad}", learnCleared: "已清除学习的鼓垫。", kitMissing: "此套鼓没有这个声音",
+  secSound: "键盘音色", instrument: "乐器", layer: "叠加音色", none: "— 无 —", layerVol: "叠加音量", transpose: "移调", semis: "{n} 个半音",
+  secDrums: "鼓", kit: "鼓组", padCh: "鼓垫通道", chStd: "通道 10（标准）", ch: "通道 {n}", onlyLearned: "仅已学习的鼓垫", drumVol: "鼓音量",
+  secMix: "混音", volume: "音量", reverb: "混响（音乐厅）", reverbLen: "混响时长", velocity: "力度灵敏度",
+  velHint: "向左＝轻触也很饱满，向右＝动态更大（需要更用力）。", velSoft: "轻", velMid: "中", velHard: "重",
+  secMidi: "MIDI 消息", logCh: "通道", logNote: "音符", logVel: "力度", loadError: "加载失败：{name}",
+  rec: "录音", recStop: "停止", recWait: "录音中——开始演奏吧…", recSaved: "已保存到录音：{name}", recEmpty: "没有录到任何内容。",
+  songsTitle: "我的录音", songsEmpty: "还没有录音。点击顶部的“录音”开始演奏。", songName: "歌曲 {n}",
+  play: "播放", stop: "停止", rename: "重命名", del: "删除", delConfirm: "删除“{name}”？", renamePrompt: "歌曲名称：",
+  copyLink: "复制链接", linkCopied: "链接已复制", linkLocal: "注意：应用是从你电脑上的文件打开的，只有当应用上线后（例如 GitHub Pages），别人才能打开该链接。音频（WAV）现在就可以发送到任何地方。",
+  dlAudio: "下载音频（WAV）", exporting: "正在录制音频… {p}%", dlFile: "保存歌曲文件", openFile: "打开歌曲文件",
+  sharedTitle: "有人与你分享了一首歌", saveMine: "保存到我的录音", savedMine: "已保存",
+  badLink: "歌曲链接已损坏或不完整。", badFile: "这不是有效的歌曲文件。", notesCount: "{n} 个音符",
+  shareHint: "链接包含整首歌——打开的人会用相同的乐器听到它。WAV 文件可以发送到任何地方（微信、邮件…）。",
+  inst: ["音乐会三角钢琴","立式钢琴（明亮）","电钢琴","电钢琴 2","弦乐","慢弦乐","教堂管风琴","哈蒙德风琴","温暖铺底","合唱","颤音琴","马林巴","尼龙弦吉他","竖琴","长笛","大提琴","低音提琴"],
+  kit0: "LinnDrum（原声）",
+  pads: ["底鼓","军鼓","鼓边 / 鼓棒","拍手","闭合踩镲","踏板踩镲","开放踩镲","强音镲","高音通鼓","中音通鼓","低音通鼓","叮叮镲","铃鼓","牛铃","高音康加","低音康加"],
+},
+ja: {
+  title: "MIDI ピアノ＆ドラム", startText: "音を鳴らす前に、ブラウザで一度クリックする必要があります。その後、MIDI 機器を接続してください（接続したままで OK）。",
+  startBtn: "スタート", startHint: "Chrome と Edge で動作します。初回起動時に音源サンプル（数 MB）をダウンロードします。",
+  midiWait: "MIDI：待機中…", midiNone: "MIDI：機器がありません – 接続してください", midiUnsupported: "このブラウザは Web MIDI に対応していません – Chrome か Edge を使ってください",
+  midiDenied: "MIDI へのアクセスが拒否されました", devices: "機器：{n}", loading: "音源を読み込み中", sustain: "サステインペダル", panic: "すべて消音",
+  tabPlay: "演奏", tabSongs: "録音", secKeys: "鍵盤",
+  keysHint: "MIDI 鍵盤、マウス、またはパソコンのキーボードで演奏：{keys}（オクターブ下/上：{oct}、サステイン：スペース）。",
+  secPads: "ドラムパッド", padsHint: "パッドはドラムの MIDI チャンネル（通常は 10）で自動認識されます。別の信号を送るパッドの場合は「パッドを学習」を押し、画面のパッドをクリックしてから実際のパッドを叩いてください。パソコンのキー：1–8。",
+  learn: "パッドを学習", learnDone: "学習を終了", learnReset: "学習したパッドを消去", learnLog: "学習：画面のパッドをクリックしてから、実際のパッドを叩いてください。",
+  learnedLog: "✓ 学習済み：チャンネル {ch}、ノート {note} → {pad}", learnCleared: "学習したパッドを消去しました。", kitMissing: "このキットにはこの音がありません",
+  secSound: "鍵盤の音色", instrument: "楽器", layer: "追加レイヤー", none: "— なし —", layerVol: "レイヤー音量", transpose: "トランスポーズ", semis: "{n} 半音",
+  secDrums: "ドラム", kit: "キット", padCh: "パッドのチャンネル", chStd: "チャンネル 10（標準）", ch: "チャンネル {n}", onlyLearned: "学習したパッドのみ", drumVol: "ドラム音量",
+  secMix: "ミックス", volume: "音量", reverb: "リバーブ（ホール）", reverbLen: "リバーブの長さ", velocity: "タッチ感度",
+  velHint: "左＝軽いタッチでもしっかり鳴る、右＝強弱がより大きい（強く弾く必要あり）。", velSoft: "軽い", velMid: "普通", velHard: "重い",
+  secMidi: "MIDI メッセージ", logCh: "ch", logNote: "ノート", logVel: "強さ", loadError: "読み込みエラー：{name}",
+  rec: "録音", recStop: "停止", recWait: "録音中 – 弾き始めてください…", recSaved: "録音に保存しました：{name}", recEmpty: "何も録音されませんでした。",
+  songsTitle: "マイ録音", songsEmpty: "まだ録音がありません。上の「録音」を押して演奏してください。", songName: "曲 {n}",
+  play: "再生", stop: "停止", rename: "名前を変更", del: "削除", delConfirm: "「{name}」を削除しますか？", renamePrompt: "曲名：",
+  copyLink: "リンクをコピー", linkCopied: "リンクをコピーしました", linkLocal: "注意：アプリはパソコン上のファイルから開かれているため、アプリをオンラインに公開する（例：GitHub Pages）までは他の人はリンクを開けません。音声（WAV）は今すぐどこへでも送れます。",
+  dlAudio: "音声をダウンロード（WAV）", exporting: "音声を録音中… {p}%", dlFile: "曲ファイルを保存", openFile: "曲ファイルを開く",
+  sharedTitle: "曲が共有されました", saveMine: "マイ録音に保存", savedMine: "保存しました",
+  badLink: "曲のリンクが壊れているか不完全です。", badFile: "有効な曲ファイルではありません。", notesCount: "{n} ノート",
+  shareHint: "リンクには曲全体が含まれています。開いた人は同じ楽器で聴けます。WAV ファイルはどこへでも送れます（LINE、メールなど）。",
+  inst: ["コンサートグランド","アップライトピアノ（明るめ）","エレクトリックピアノ","エレクトリックピアノ 2","ストリングス","スローストリングス","パイプオルガン","ハモンドオルガン","ウォームパッド","クワイア","ビブラフォン","マリンバ","ナイロンギター","ハープ","フルート","チェロ","コントラバス"],
+  kit0: "LinnDrum（アコースティック）",
+  pads: ["キック","スネア","リム / スティック","クラップ","クローズドハイハット","ペダルハイハット","オープンハイハット","クラッシュ","ハイタム","ミッドタム","ロータム","ライド","タンバリン","カウベル","ハイコンガ","ローコンガ"],
+},
+};
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("midipiano." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("midipiano." + k, JSON.stringify(v)); } catch {} },
+};
+
+function detectLang() {
+  const saved = store.get("lang", null);
+  if (saved && I18N[saved]) return saved;
+  for (const l of navigator.languages || [navigator.language || "en"]) {
+    const p = l.toLowerCase().split("-")[0];
+    if (I18N[p]) return p;
+    if (p === "sk") return "cs";
+    if (p === "ru" || p === "be") return "uk";
+  }
+  return "en";
+}
+let lang = detectLang();
+function t(key, vars = {}) {
+  let s = I18N[lang][key] ?? I18N.en[key] ?? key;
+  for (const [k, v] of Object.entries(vars)) s = s.replace("{" + k + "}", v);
+  return s;
+}
+
+// ═════════════════════════ NASTAVENÍ ═════════════════════════
+const INSTRUMENTS = [
+  { id: "grand",   type: "piano" },
+  { id: "bright",  type: "sf", sf: "bright_acoustic_piano" },
+  { id: "epiano",  type: "sf", sf: "electric_piano_1" },
+  { id: "epiano2", type: "sf", sf: "electric_piano_2" },
+  { id: "strings", type: "sf", sf: "string_ensemble_1", loop: true },
+  { id: "slowstr", type: "sf", sf: "string_ensemble_2", loop: true },
+  { id: "organ",   type: "sf", sf: "church_organ", loop: true },
+  { id: "rorgan",  type: "sf", sf: "drawbar_organ", loop: true },
+  { id: "pad",     type: "sf", sf: "pad_2_warm", loop: true },
+  { id: "choir",   type: "sf", sf: "choir_aahs", loop: true },
+  { id: "vibes",   type: "sf", sf: "vibraphone" },
+  { id: "marimba", type: "sf", sf: "marimba" },
+  { id: "guitar",  type: "sf", sf: "acoustic_guitar_nylon" },
+  { id: "harp",    type: "sf", sf: "orchestral_harp" },
+  { id: "flute",   type: "sf", sf: "flute", loop: true },
+  { id: "cello",   type: "sf", sf: "cello", loop: true },
+  { id: "bass",    type: "sf", sf: "acoustic_bass" },
+];
+const instName = id => { const i = INSTRUMENTS.findIndex(x => x.id === id); return i < 0 ? id : (I18N[lang].inst || I18N.en.inst)[i]; };
+
+const KITS = [
+  { id: "LM-2",           name: null },
+  { id: "Casio-RZ1",      name: "Casio RZ-1" },
+  { id: "Roland CR-8000", name: "Roland CR-8000" },
+  { id: "TR-808",         name: "Roland TR-808" },
+];
+const kitName = k => k.name || t("kit0");
+
+// 16 padů: role → hledané názvy samplů (v pořadí priority) a výchozí GM noty
+const PAD_ROLES = [
+  { id: "kick",   find: [/^kick$/, /kick/],                         gm: [36, 35] },
+  { id: "snare",  find: [/^snare-m$/, /^snare$/, /snare/],          gm: [38, 40] },
+  { id: "rim",    find: [/^stick-m$/, /rimshot/, /stick/, /clave/], gm: [37] },
+  { id: "clap",   find: [/clap/],                                   gm: [39] },
+  { id: "hhc",    find: [/^hhclosed$/, /hihat-close/, /closed/],    gm: [42] },
+  { id: "hhp",    find: [/hhclosed-short/, /^hhclosed$/, /hihat-close/, /closed/], gm: [44] },
+  { id: "hho",    find: [/hhopen/, /hihat-open/],                   gm: [46] },
+  { id: "crash",  find: [/crash/, /^cymbal/, /cymball/],            gm: [49, 57, 52, 55] },
+  { id: "tomh",   find: [/^tom-h$/, /tom-hi/, /tom-high/, /tom-1/], gm: [48, 50] },
+  { id: "tomm",   find: [/^tom-m$/, /tom-mid/, /tom-2/, /tom-h/],   gm: [45, 47] },
+  { id: "toml",   find: [/^tom-l$/, /tom-low/, /tom-3/, /tom-ll/],  gm: [41, 43] },
+  { id: "ride",   find: [/ride/, /^cymbal/, /cymball/, /crash/],    gm: [51, 53, 59] },
+  { id: "tamb",   find: [/tambourine/, /cabasa/, /maraca/, /hhopen/, /hihat-open/], gm: [54, 69, 70] },
+  { id: "cow",    find: [/cowbell/],                                gm: [56] },
+  { id: "congah", find: [/^conga-h$/, /conga-hi/, /conga-high/, /conga/], gm: [62, 63, 60] },
+  { id: "congal", find: [/^conga-l$/, /conga-low/, /conga/],        gm: [64, 61] },
+];
+const roleIndex = id => PAD_ROLES.findIndex(r => r.id === id);
+const padName = id => (I18N[lang].pads || I18N.en.pads)[roleIndex(id)];
+const PC_PAD_ROLES = ["kick","snare","hhc","hho","toml","tomh","crash","ride"];
+
+const LOW = 21, HIGH = 108;
+const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const noteName = n => NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1);
+const $ = id => document.getElementById(id);
+const fmtTime = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+let toastTimer;
+function toast(msg, ms = 2500) {
+  const el = $("toast"); el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), ms);
+}
+
+// ═════════════════════════ AUDIO GRAF ═════════════════════════
+let ctx, master, limiter, revIn, convolver, revOut, keysBus, drumBus, drumRevSend;
+
+function buildImpulse(seconds) {
+  // syntetická odezva koncertního sálu: dekorelovaný šum s exponenciálním útlumem,
+  // postupně tlumenými výškami a několika ranými odrazy
+  const rate = ctx.sampleRate, len = Math.floor(rate * seconds);
+  const ir = ctx.createBuffer(2, len, rate);
+  const early = [0.011, 0.019, 0.027, 0.036, 0.047, 0.061];
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const tt = i / rate;
+      const env = Math.pow(1 - i / len, 2.2) * Math.exp(-tt * 3.2 / seconds);
+      const damp = 0.55 - 0.45 * (i / len);
+      lp += damp * ((Math.random() * 2 - 1) - lp);
+      d[i] = lp * env * Math.min(1, tt / 0.012);
+    }
+    early.forEach((e, k) => {
+      const idx = Math.floor((e + ch * 0.0031 + k * 0.0007) * rate);
+      if (idx < len) d[idx] += (0.5 - k * 0.06) * (k % 2 ? -1 : 1);
+    });
+  }
+  return ir;
+}
+
+function setupAudio() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+  master = ctx.createGain();
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 3;
+  comp.attack.value = 0.005; comp.release.value = 0.25;
+  limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20;
+  limiter.attack.value = 0.001; limiter.release.value = 0.1;
+  master.connect(comp).connect(limiter).connect(ctx.destination);
+
+  revIn = ctx.createGain();
+  const pre = ctx.createDelay(0.2); pre.delayTime.value = 0.022;
+  convolver = ctx.createConvolver();
+  const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 180;
+  const shelf = ctx.createBiquadFilter(); shelf.type = "highshelf"; shelf.frequency.value = 6000; shelf.gain.value = -6;
+  revOut = ctx.createGain();
+  revIn.connect(pre).connect(convolver).connect(hp).connect(shelf).connect(revOut).connect(master);
+
+  keysBus = ctx.createGain(); keysBus.connect(master); keysBus.connect(revIn);
+  drumBus = ctx.createGain(); drumBus.connect(master);
+  drumRevSend = ctx.createGain(); drumBus.connect(drumRevSend).connect(revIn);
+  applyMix();
+}
+
+function applyMix() {
+  if (!ctx) return;
+  const mv = $("masterVol").value / 100;
+  master.gain.setTargetAtTime(mv * mv * 1.3, ctx.currentTime, 0.02);
+  revOut.gain.setTargetAtTime(($("revAmt").value / 100) * 1.6, ctx.currentTime, 0.02);
+  drumRevSend.gain.setTargetAtTime(0.35, ctx.currentTime, 0.02);
+  const dv = $("drumVol").value / 100;
+  drumBus.gain.setTargetAtTime(dv * dv * 1.4, ctx.currentTime, 0.02);
+}
+let lastRevLen = 0;
+function applyReverbLength() {
+  if (!ctx) return;
+  const s = $("revLen").value / 10;
+  if (s === lastRevLen) return;
+  lastRevLen = s;
+  convolver.buffer = buildImpulse(s);
+}
+
+// ═════════════════════════ NÁSTROJE ═════════════════════════
+const instCache = new Map(), kitCache = new Map();
+let mainInst = null, layerInst = null, currentKit = null;
+let loadingCount = 0;
+
+function setLoading(delta) {
+  loadingCount += delta;
+  $("loadStatus").textContent = loadingCount > 0 ? t("loading") + "…" : "";
+  $("prog").style.width = loadingCount > 0 ? "60%" : "100%";
+  if (loadingCount <= 0) setTimeout(() => { if (loadingCount <= 0) $("prog").style.width = "0"; }, 600);
+}
+
+function getInstrument(id) {
+  if (!INSTRUMENTS.some(i => i.id === id)) id = "grand";
+  if (instCache.has(id)) return instCache.get(id);
+  const def = INSTRUMENTS.find(i => i.id === id);
+  const inst = def.type === "piano"
+    ? new SplendidGrandPiano(ctx, { destination: keysBus, decayTime: 0.45, volume: 100 })
+    : new Soundfont(ctx, { destination: keysBus, instrument: def.sf, kit: "MusyngKite", loadLoopData: !!def.loop, volume: 95 });
+  const entry = { id, inst, ready: false, promise: null };
+  setLoading(1);
+  entry.promise = inst.load.then(() => { entry.ready = true; })
+    .catch(e => log(t("loadError", { name: instName(id) }) + " (" + e.message + ")"))
+    .finally(() => setLoading(-1));
+  instCache.set(id, entry);
+  return entry;
+}
+
+function resolveDrumMap(names) {
+  const map = {};
+  const lower = names.map(n => n.toLowerCase());
+  for (const role of PAD_ROLES) {
+    map[role.id] = null;
+    for (const re of role.find) {
+      const i = lower.findIndex(n => re.test(n));
+      if (i >= 0) { map[role.id] = names[i]; break; }
+    }
+  }
+  return map;
+}
+
+function getKit(id) {
+  if (!KITS.some(k => k.id === id)) id = "LM-2";
+  if (kitCache.has(id)) return kitCache.get(id);
+  const dm = new DrumMachine(ctx, { instrument: id, destination: drumBus, volume: 110 });
+  const entry = { id, dm, map: {}, ready: false, promise: null };
+  setLoading(1);
+  entry.promise = dm.load.then(() => {
+    const names = [...new Set([...(dm.getGroupNames?.() || []), ...dm.getSampleNames()])];
+    entry.map = resolveDrumMap(names);
+    entry.ready = true;
+  }).catch(e => log(t("loadError", { name: id }) + " (" + e.message + ")")).finally(() => setLoading(-1));
+  kitCache.set(id, entry);
+  return entry;
+}
+
+function selectInstrument(id) { live.releaseAll(); mainInst = getInstrument(id); store.set("inst", id); }
+function selectLayer(id) { live.releaseAll(); layerInst = id === "none" ? null : getInstrument(id); store.set("layer", id); }
+function selectKit(id) {
+  store.set("kit", id);
+  currentKit = getKit(id);
+  currentKit.promise.then(renderPads);
+}
+
+// ═════════════════════════ HRACÍ ENGINE ═════════════════════════
+// Jeden engine = držené klávesy + sustain pedál nad sadou nástrojů.
+// Používá ho živé hraní i přehrávání nahrávek.
+let voiceId = 0;
+function visualAt(fn, at) {
+  const d = at ? (at - ctx.currentTime) * 1000 : 0;
+  d > 5 ? setTimeout(fn, d) : fn();
+}
+function makeEngine(getLayers) {
+  const held = new Set(), sounding = new Map();
+  let sus = false;
+  const stop = (n, at) => {
+    const s = sounding.get(n);
+    if (!s) return;
+    s.forEach(f => f(at ?? ctx.currentTime));
+    sounding.delete(n);
+  };
+  return {
+    on(n, v, at) {
+      if (n < 0 || n > 127) return;
+      const t0 = at ?? ctx.currentTime;
+      stop(n, t0 + 0.12); // opakovaný úhoz: předchozí tón krátce dozní (jako struna)
+      const stops = [];
+      for (const [entry, mult] of getLayers()) {
+        if (!entry || !entry.ready || mult <= 0) continue;
+        const id = "v" + (++voiceId);
+        entry.inst.start({ note: n, velocity: Math.max(1, Math.round(v * mult)), stopId: id, time: at });
+        stops.push(tt => entry.inst.stop({ stopId: id, time: tt }));
+      }
+      if (stops.length) sounding.set(n, stops);
+      held.add(n);
+      visualAt(() => keyVisual(n, "on"), at);
+    },
+    off(n, at) {
+      held.delete(n);
+      if (sus) { visualAt(() => keyVisual(n, "sus"), at); return; }
+      stop(n, at);
+      visualAt(() => keyVisual(n, null), at);
+    },
+    pedal(on, at) {
+      sus = on;
+      if (!on) for (const n of [...sounding.keys()]) if (!held.has(n)) { stop(n, at); visualAt(() => keyVisual(n, null), at); }
+    },
+    get sustain() { return sus; },
+    get held() { return held; },
+    releaseAll() {
+      for (const n of [...sounding.keys()]) { stop(n); keyVisual(n, null); }
+      held.clear();
+    },
+  };
+}
+const layerMult = lv => lv > 0 ? 0.4 + 0.6 * lv / 100 : 0;
+const live = makeEngine(() => [[mainInst, 1], [layerInst, layerMult(+$("layerVol").value)]]);
+
+function playDrum(kit, roleId, v, at) {
+  if (!kit || !kit.ready || !roleId) return;
+  const sample = kit.map[roleId];
+  if (!sample) return;
+  if ((roleId === "hhc" || roleId === "hhp") && kit.map.hho) {
+    try { kit.dm.stop({ stopId: kit.map.hho, time: (at ?? ctx.currentTime) + 0.01 }); } catch {}
+  }
+  kit.dm.start({ note: sample, velocity: roleId === "hhp" ? Math.round(v * 0.75) : v, time: at });
+  visualAt(() => flashPad(roleId), at);
+}
+
+let transpose = 0;
+function curve(v) {
+  const g = 0.55 + ($("velCurve").value / 100) * 1.05;
+  return Math.max(1, Math.min(127, Math.round(127 * Math.pow(v / 127, g))));
+}
+
+// živé vstupy (MIDI, myš, klávesnice) – zároveň se nahrávají
+function liveOn(note, vel) { const n = note + transpose, v = curve(vel); live.on(n, v); recEvent(0, n, v); }
+function liveOff(note) { const n = note + transpose; live.off(n); recEvent(1, n, 0); }
+function livePedal(on) { if (on === live.sustain) return; live.pedal(on); $("pedalInd").classList.toggle("on", on); recEvent(3, on ? 1 : 0, 0); }
+function liveDrum(roleId, vel) {
+  const v = curve(vel);
+  if (!currentKit?.ready) flashPad(roleId);
+  playDrum(currentKit, roleId, v);
+  recEvent(2, roleIndex(roleId), v);
+}
+
+function panic() {
+  live.releaseAll();
+  live.pedal(false);
+  $("pedalInd").classList.remove("on");
+  stopSong();
+  for (const e of instCache.values()) try { e.inst.stop(); } catch {}
+  for (const k of kitCache.values()) try { k.dm.stop(); } catch {}
+}
+
+// ═════════════════════════ PADY ═════════════════════════
+let learned = store.get("learned", {});
+let learnMode = false, learnTarget = null;
+const gmToRole = {};
+PAD_ROLES.forEach(r => r.gm.forEach(n => { gmToRole[n] = r.id; }));
+const CHROMATIC_FALLBACK = ["kick","rim","snare","clap","snare","toml","hhc","toml","hhp","tomm","hho","tomm","tomh","crash","tomh","ride"];
+
+function isDrumChannel(ch) {
+  const sel = $("drumChSel").value;
+  return sel !== "none" && ch === Number(sel);
+}
+function drumRoleFor(ch, note) {
+  if (learned[ch + ":" + note]) return learned[ch + ":" + note];
+  if (!isDrumChannel(ch)) return null;
+  if (gmToRole[note]) return gmToRole[note];
+  if (note >= 36 && note <= 51) return CHROMATIC_FALLBACK[note - 36];
+  return PAD_ROLES[((note % 16) + 16) % 16].id;
+}
+
+// ═════════════════════════ MIDI ═════════════════════════
+const logLines = [];
+function log(s) {
+  logLines.unshift(s);
+  logLines.length = Math.min(logLines.length, 7);
+  $("log").textContent = logLines.join("\n");
+}
+
+function onMidi(e) {
+  const [st, d1, d2 = 0] = e.data;
+  const type = st & 0xf0, ch = (st & 0x0f) + 1;
+  if (type === 0xf0) return;
+  if (type === 0x90 || type === 0x80) {
+    const on = type === 0x90 && d2 > 0;
+    const role = drumRoleFor(ch, d1);
+    if (on) log(`${t("logCh")} ${String(ch).padStart(2)}  ${t("logNote")} ${String(d1).padStart(3)} ${noteName(d1).padEnd(4)} ${t("logVel")} ${d2}${role ? "  → " + padName(role) : ""}`);
+    if (on && learnMode && learnTarget) {
+      learned[ch + ":" + d1] = learnTarget;
+      store.set("learned", learned);
+      log(t("learnedLog", { ch, note: d1, pad: padName(learnTarget) }));
+      learnTarget = null; renderPads();
+      return;
+    }
+    if (role) { if (on) liveDrum(role, d2); return; }
+    on ? liveOn(d1, d2) : liveOff(d1);
+  } else if (type === 0xb0) {
+    if (d1 === 64) livePedal(d2 >= 64);
+    else if (d1 === 120 || d1 === 123) panic();
+  }
+}
+
+let midiState = ["midiWait", {}], midiNames = [];
+function renderMidiStatus() {
+  $("midiStatus").textContent = midiNames.length ? "MIDI: " + midiNames.join(", ") : t(midiState[0], midiState[1]);
+  $("midiDot").classList.toggle("on", midiNames.length > 0);
+  $("devCount").textContent = t("devices", { n: midiNames.length });
+}
+async function setupMidi() {
+  if (!navigator.requestMIDIAccess) { midiState = ["midiUnsupported", {}]; renderMidiStatus(); return; }
+  try {
+    const access = await navigator.requestMIDIAccess({ sysex: false });
+    const refresh = () => {
+      const inputs = [...access.inputs.values()];
+      inputs.forEach(i => { i.onmidimessage = onMidi; });
+      midiNames = inputs.map(i => i.name);
+      midiState = ["midiNone", {}];
+      renderMidiStatus();
+    };
+    access.onstatechange = refresh;
+    refresh();
+  } catch (err) {
+    midiState = ["midiDenied", {}]; renderMidiStatus();
+  }
+}
+
+// ═════════════════════════ NAHRÁVÁNÍ ═════════════════════════
+// Píseň: { id, name, date, dur, s:{inst, layer, lv, kit}, ev:[[ms, typ, a, b], …] }
+// typ: 0 nota zap (nota, síla), 1 nota vyp (nota), 2 bicí (index padu, síla), 3 pedál (1/0)
+let songs = store.get("songs", []);
+let rec = null, recTimer = null;
+
+function recEvent(type, a, b) {
+  if (rec) rec.ev.push([Math.round(performance.now() - rec.t0), type, a, b]);
+}
+function startRecording() {
+  if (!ctx) return;
+  rec = { t0: performance.now(), ev: [],
+    s: { inst: mainInst?.id || "grand", layer: layerInst?.id || "none", lv: +$("layerVol").value, kit: currentKit?.id || "LM-2" } };
+  // drží-li se právě pedál, začni s ním
+  if (live.sustain) rec.ev.push([0, 3, 1, 0]);
+  $("recBtn").classList.add("recording");
+  toast(t("recWait"));
+  recTimer = setInterval(renderRecBtn, 250);
+  renderRecBtn();
+}
+function stopRecording() {
+  const r = rec; rec = null;
+  clearInterval(recTimer);
+  $("recBtn").classList.remove("recording");
+  renderRecBtn();
+  const notes = r.ev.filter(e => e[1] === 0 || e[1] === 2);
+  if (!notes.length) { toast(t("recEmpty")); return; }
+  const end = Math.round(performance.now() - r.t0);
+  for (const n of live.held) r.ev.push([end, 1, n, 0]);
+  if (live.sustain) r.ev.push([end, 3, 0, 0]);
+  // odřízni ticho na začátku
+  const first = notes[0][0];
+  const ev = r.ev.map(([tt, ty, a, b]) => [Math.max(0, tt - first), ty, a, b]);
+  const song = { id: Date.now().toString(36), name: t("songName", { n: songs.length + 1 }), date: Date.now(),
+    dur: ev[ev.length - 1][0], s: r.s, ev };
+  songs.unshift(song);
+  saveSongs();
+  renderSongs();
+  toast(t("recSaved", { name: song.name }));
+}
+function saveSongs() { store.set("songs", songs); $("songCount").textContent = songs.length; }
+function renderRecBtn() {
+  $("recLbl").textContent = rec ? t("recStop") + " " + fmtTime(performance.now() - rec.t0) : t("rec");
+}
+
+// ═════════════════════════ PŘEHRÁVÁNÍ ═════════════════════════
+let player = null;
+const TAIL = 2500;
+
+async function playSong(song, { onProgress, onStart, onEnd } = {}) {
+  stopSong();
+  const p = { song, onEnd, stopped: false };
+  player = p;
+  renderSongs();
+  const main = getInstrument(song.s.inst);
+  const layer = song.s.layer && song.s.layer !== "none" ? getInstrument(song.s.layer) : null;
+  const kit = getKit(song.s.kit);
+  await Promise.all([main.promise, layer?.promise, kit.promise]);
+  if (p.stopped) return;
+  const mult = layerMult(song.s.lv ?? 45);
+  p.engine = makeEngine(() => [[main, 1], [layer, mult]]);
+  p.t0 = ctx.currentTime + 0.15;
+  onStart?.();
+  let i = 0;
+  const ev = song.ev;
+  p.timer = setInterval(() => {
+    const now = (ctx.currentTime - p.t0) * 1000;
+    while (i < ev.length && ev[i][0] <= now + 150) {
+      const [tt, ty, a, b] = ev[i++];
+      const at = p.t0 + tt / 1000;
+      if (ty === 0) p.engine.on(a, b, at);
+      else if (ty === 1) p.engine.off(a, at);
+      else if (ty === 2) playDrum(kit, PAD_ROLES[a]?.id, b, at);
+      else if (ty === 3) p.engine.pedal(!!a, at);
+    }
+    const prog = Math.min(1, Math.max(0, now / Math.max(1, song.dur)));
+    onProgress?.(prog);
+    const bar = document.querySelector(`.song[data-id="${CSS.escape(song.id)}"] .bar > div`);
+    if (bar) bar.style.width = (prog * 100) + "%";
+    if (now > song.dur + TAIL) stopSong(true);
+  }, 30);
+}
+
+function stopSong(completed = false) {
+  const p = player;
+  if (!p) return;
+  p.stopped = true;
+  clearInterval(p.timer);
+  p.engine?.releaseAll();
+  player = null;
+  p.onEnd?.(completed);
+  renderSongs();
+}
+
+// ═════════════════════════ EXPORT WAV ═════════════════════════
+let exporting = null;
+function exportWav(song) {
+  if (exporting) return;
+  const proc = ctx.createScriptProcessor(4096, 2, 2);
+  const silent = ctx.createGain(); silent.gain.value = 0;
+  const L = [], R = [];
+  let on = false;
+  proc.onaudioprocess = e => {
+    if (!on) return;
+    L.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    R.push(new Float32Array(e.inputBuffer.getChannelData(1)));
+  };
+  limiter.connect(proc); proc.connect(silent).connect(ctx.destination);
+  exporting = { id: song.id, p: 0 };
+  renderSongs();
+  playSong(song, {
+    onStart: () => { on = true; },
+    onProgress: pr => {
+      exporting.p = pr;
+      const b = document.querySelector(`.song[data-id="${CSS.escape(song.id)}"] [data-act="wav"]`);
+      if (b) b.textContent = t("exporting", { p: Math.round(pr * 100) });
+    },
+    onEnd: completed => {
+      on = false;
+      try { limiter.disconnect(proc); proc.disconnect(); } catch {}
+      exporting = null;
+      if (completed) download(encodeWav(L, R, ctx.sampleRate), fileName(song.name) + ".wav");
+      renderSongs();
+    },
+  });
+}
+function encodeWav(L, R, rate) {
+  const len = L.reduce((s, a) => s + a.length, 0);
+  const buf = new ArrayBuffer(44 + len * 4), dv = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); dv.setUint32(4, 36 + len * 4, true); w(8, "WAVE"); w(12, "fmt ");
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 2, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 4, true); dv.setUint16(32, 4, true); dv.setUint16(34, 16, true);
+  w(36, "data"); dv.setUint32(40, len * 4, true);
+  let o = 44;
+  for (let c = 0; c < L.length; c++) {
+    const l = L[c], r = R[c];
+    for (let i = 0; i < l.length; i++) {
+      dv.setInt16(o, Math.max(-1, Math.min(1, l[i])) * 0x7fff, true);
+      dv.setInt16(o + 2, Math.max(-1, Math.min(1, r[i])) * 0x7fff, true);
+      o += 4;
+    }
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+const fileName = s => (s.replace(/[\\/:*?"<>|]+/g, "").trim() || "song").slice(0, 60);
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// ═════════════════════════ SDÍLENÍ ODKAZEM ═════════════════════════
+const b64url = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const unb64url = str => { const s = atob(str.replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+
+function songToCompact(song) {
+  const e = []; let last = 0;
+  for (const [tt, ty, a, b] of song.ev) { e.push(tt - last, ty, a, b); last = tt; }
+  return { v: 1, n: song.name, s: song.s, e };
+}
+function compactToSong(o) {
+  if (!o || o.v !== 1 || !Array.isArray(o.e) || o.e.length % 4 || !o.s) throw new Error("bad");
+  const ev = []; let tt = 0;
+  for (let i = 0; i < o.e.length; i += 4) { tt += +o.e[i]; ev.push([tt, +o.e[i + 1], +o.e[i + 2], +o.e[i + 3]]); }
+  if (!ev.length) throw new Error("bad");
+  return { id: "s" + Date.now().toString(36), name: String(o.n || "♪").slice(0, 80), date: Date.now(), dur: ev[ev.length - 1][0],
+    s: { inst: String(o.s.inst), layer: String(o.s.layer || "none"), lv: +o.s.lv || 0, kit: String(o.s.kit) }, ev };
+}
+async function songToLink(song) {
+  const json = JSON.stringify(songToCompact(song));
+  const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  return location.href.split("#")[0] + "#song=" + b64url(bytes);
+}
+async function linkToSong(data) {
+  const stream = new Blob([unb64url(data)]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return compactToSong(JSON.parse(await new Response(stream).text()));
+}
+async function copyLink(song) {
+  const url = await songToLink(song);
+  try { await navigator.clipboard.writeText(url); toast(t("linkCopied")); }
+  catch { prompt(t("copyLink"), url); }
+  if (location.protocol === "file:") setTimeout(() => toast(t("linkLocal"), 9000), 1200);
+}
+
+let sharedSong = null, sharedSaved = false;
+async function readHash() {
+  const m = location.hash.match(/^#song=([A-Za-z0-9_-]+)/);
+  if (!m) return;
+  try { sharedSong = await linkToSong(m[1]); sharedSaved = false; showTab("songs"); }
+  catch { sharedSong = null; toast(t("badLink"), 5000); }
+  renderSongs();
+}
+window.addEventListener("hashchange", readHash);
+
+// ═════════════════════════ UI ═════════════════════════
+const keyEls = {};
+function buildKeyboard() {
+  const kb = $("kb");
+  const isBlack = n => [1,3,6,8,10].includes(n % 12);
+  const whites = [];
+  for (let n = LOW; n <= HIGH; n++) if (!isBlack(n)) whites.push(n);
+  const W = 100 / whites.length;
+  let wi = 0;
+  for (let n = LOW; n <= HIGH; n++) {
+    const black = isBlack(n);
+    const el = document.createElement("div");
+    el.className = black ? "b" : "w";
+    if (black) { el.style.left = (wi * W - W * 0.32) + "%"; el.style.width = (W * 0.64) + "%"; }
+    else {
+      el.style.left = (wi * W) + "%"; el.style.width = W + "%"; wi++;
+      if (n % 12 === 0) { const l = document.createElement("div"); l.className = "lbl"; l.textContent = noteName(n); el.appendChild(l); }
+    }
+    el.addEventListener("pointerdown", ev => { ev.preventDefault(); if (!ctx) return; el.setPointerCapture(ev.pointerId); liveOn(n - transpose, 90); });
+    el.addEventListener("pointerup", () => ctx && liveOff(n - transpose));
+    el.addEventListener("pointercancel", () => ctx && liveOff(n - transpose));
+    kb.appendChild(el);
+    keyEls[n] = el;
+  }
+}
+function keyVisual(n, state) {
+  const el = keyEls[n]; if (!el) return;
+  el.classList.toggle("on", state === "on");
+  el.classList.toggle("sus", state === "sus");
+}
+
+const padEls = {};
+function renderPads() {
+  const wrap = $("pads");
+  if (!wrap.children.length) {
+    PAD_ROLES.forEach(r => {
+      const el = document.createElement("div");
+      el.className = "pad";
+      el.innerHTML = `<div class="nm"></div><div class="nt"></div>`;
+      el.addEventListener("pointerdown", () => {
+        if (learnMode) { learnTarget = r.id; renderPads(); return; }
+        if (ctx) liveDrum(r.id, 100);
+      });
+      wrap.appendChild(el);
+      padEls[r.id] = el;
+    });
+  }
+  PAD_ROLES.forEach(r => {
+    const el = padEls[r.id];
+    el.querySelector(".nm").textContent = padName(r.id);
+    const notes = Object.entries(learned).filter(([, v]) => v === r.id).map(([k]) => k.split(":")[1]);
+    el.querySelector(".nt").textContent = notes.length ? t("logNote") + " " + notes.join(", ") : "GM " + r.gm[0];
+    el.classList.toggle("learning", learnMode && learnTarget === r.id);
+    const missing = currentKit?.ready && !currentKit.map[r.id];
+    el.classList.toggle("missing", !!missing);
+    el.title = missing ? t("kitMissing") : "";
+  });
+  $("learnBtn").textContent = learnMode ? t("learnDone") : t("learn");
+  $("learnBtn").classList.toggle("primary", learnMode);
+}
+function flashPad(id) {
+  const el = padEls[id]; if (!el) return;
+  el.classList.add("hit");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("hit"), 90);
+}
+
+function songRow(song, shared) {
+  const playing = player?.song === song;
+  const exp = exporting?.id === song.id;
+  const notes = song.ev.filter(e => e[1] === 0 || e[1] === 2).length;
+  const date = new Date(song.date).toLocaleDateString(lang, { day: "numeric", month: "short", year: "numeric" });
+  const sound = instName(song.s.inst) + (song.s.layer && song.s.layer !== "none" ? " + " + instName(song.s.layer) : "");
+  const actions = shared
+    ? [["save", sharedSaved ? t("savedMine") : t("saveMine"), sharedSaved], ["wav", exp ? t("exporting", { p: Math.round(exporting.p * 100) }) : t("dlAudio"), !!exporting]]
+    : [["link", t("copyLink")], ["wav", exp ? t("exporting", { p: Math.round(exporting.p * 100) }) : t("dlAudio"), !!exporting],
+       ["file", t("dlFile")], ["rename", t("rename")], ["del", t("del")]];
+  return `<div class="song${playing ? " playing" : ""}" data-id="${esc(song.id)}" data-shared="${shared ? 1 : 0}">
+    <button class="playbtn" data-act="play" title="${esc(playing ? t("stop") : t("play"))}">${playing ? "■" : "▶"}</button>
+    <div class="name">${esc(song.name)}</div>
+    <div class="meta">${esc(fmtTime(song.dur))} · ${esc(t("notesCount", { n: notes }))} · ${esc(sound)} · ${esc(date)}</div>
+    <div class="bar"><div></div></div>
+    <div class="actions">${actions.map(([a, l, dis]) => `<button class="small" data-act="${a}"${dis ? " disabled" : ""}>${esc(l)}</button>`).join("")}</div>
+  </div>`;
+}
+function renderSongs() {
+  $("songCount").textContent = songs.length;
+  $("songList").innerHTML = songs.length ? songs.map(s => songRow(s, false)).join("") : `<div class="empty">${esc(t("songsEmpty"))}</div>`;
+  $("sharedCard").hidden = !sharedSong;
+  $("sharedList").innerHTML = sharedSong ? songRow(sharedSong, true) : "";
+}
+function onSongClick(e) {
+  const btn = e.target.closest("button[data-act]"); if (!btn) return;
+  const row = btn.closest(".song");
+  const shared = row.dataset.shared === "1";
+  const song = shared ? sharedSong : songs.find(s => s.id === row.dataset.id);
+  if (!song) return;
+  const act = btn.dataset.act;
+  if (!ctx && act !== "del" && act !== "rename" && act !== "file") { $("startOverlay").style.display = "flex"; return; }
+  if (act === "play") player?.song === song ? stopSong() : playSong(song);
+  else if (act === "wav") exportWav(song);
+  else if (act === "link") copyLink(song);
+  else if (act === "file") download(new Blob([JSON.stringify(songToCompact(song))], { type: "application/json" }), fileName(song.name) + ".json");
+  else if (act === "rename") {
+    const n = prompt(t("renamePrompt"), song.name);
+    if (n && n.trim()) { song.name = n.trim().slice(0, 80); saveSongs(); renderSongs(); }
+  } else if (act === "del") {
+    if (confirm(t("delConfirm", { name: song.name }))) {
+      if (player?.song === song) stopSong();
+      songs = songs.filter(s => s !== song); saveSongs(); renderSongs();
+    }
+  } else if (act === "save") {
+    songs.unshift({ ...sharedSong, id: Date.now().toString(36) }); sharedSaved = true; saveSongs(); renderSongs();
+  }
+}
+
+function showTab(name) {
+  document.querySelectorAll("nav.tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  $("view-play").hidden = name !== "play";
+  $("view-songs").hidden = name !== "songs";
+}
+
+function fillSelect(sel, items, value) {
+  sel.innerHTML = items.map(([v, tx]) => `<option value="${esc(v)}">${esc(tx)}</option>`).join("");
+  sel.value = value;
+}
+function rangeFmt(id, v) {
+  if (id === "revLen") return (v / 10).toFixed(1) + " s";
+  if (id === "velCurve") return v < 35 ? t("velSoft") : v > 65 ? t("velHard") : t("velMid");
+  return v + "%";
+}
+function bindRange(id, onChange) {
+  const el = $(id);
+  el.value = store.get(id, el.value);
+  const upd = () => { $(id + "V").textContent = rangeFmt(id, +el.value); store.set(id, +el.value); onChange && onChange(); };
+  el.addEventListener("input", upd); upd();
+}
+
+// klávesnice počítače – podle fyzické polohy kláves, takže funguje na QWERTY i QWERTZ
+const PC_CODES = ["KeyA","KeyW","KeyS","KeyE","KeyD","KeyF","KeyT","KeyG","KeyY","KeyH","KeyU","KeyJ","KeyK","KeyO","KeyL"];
+let layoutMap = null;
+async function renderKeysHint() {
+  if (!layoutMap) try { layoutMap = await navigator.keyboard?.getLayoutMap?.(); } catch {}
+  const fallbackQwertz = ["cs","de","pl"].includes(lang);
+  const lab = c => (layoutMap?.get(c) || (fallbackQwertz && c === "KeyY" ? "z" : fallbackQwertz && c === "KeyZ" ? "y" : c.slice(3))).toUpperCase();
+  $("keysHint").textContent = t("keysHint", { keys: PC_CODES.slice(0, 13).map(lab).join(" "), oct: lab("KeyZ") + " / " + lab("KeyX") });
+}
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t("title");
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  const keep = id => $(id).value || undefined;
+  fillSelect($("instSel"), INSTRUMENTS.map(i => [i.id, instName(i.id)]), keep("instSel") ?? store.get("inst", "grand"));
+  fillSelect($("layerSel"), [["none", t("none")], ...INSTRUMENTS.map(i => [i.id, instName(i.id)])], keep("layerSel") ?? store.get("layer", "none"));
+  fillSelect($("kitSel"), KITS.map(k => [k.id, kitName(k)]), keep("kitSel") ?? store.get("kit", "LM-2"));
+  fillSelect($("drumChSel"), [["10", t("chStd")], ...Array.from({ length: 16 }, (_, i) => [String(i + 1), t("ch", { n: i + 1 })]).filter(([v]) => v !== "10"), ["none", t("onlyLearned")]], keep("drumChSel") ?? store.get("drumCh", "10"));
+  fillSelect($("transSel"), Array.from({ length: 25 }, (_, i) => [String(i - 12), t("semis", { n: (i - 12 > 0 ? "+" : "") + (i - 12) })]), keep("transSel") ?? String(store.get("trans", 0)));
+  for (const s of ["langSel", "langSel2"]) fillSelect($(s), LANGS, lang);
+  ["masterVol","revAmt","revLen","drumVol","layerVol","velCurve"].forEach(id => { $(id + "V").textContent = rangeFmt(id, +$(id).value); });
+  renderKeysHint(); renderMidiStatus(); renderRecBtn(); renderPads(); renderSongs();
+}
+
+function initUI() {
+  buildKeyboard();
+  applyLang();
+  transpose = +$("transSel").value;
+  bindRange("masterVol", applyMix);
+  bindRange("revAmt", applyMix);
+  bindRange("revLen", applyReverbLength);
+  bindRange("drumVol", applyMix);
+  bindRange("layerVol");
+  bindRange("velCurve");
+
+  for (const s of ["langSel", "langSel2"]) $(s).onchange = e => { lang = e.target.value; store.set("lang", lang); applyLang(); };
+  $("instSel").onchange = e => selectInstrument(e.target.value);
+  $("layerSel").onchange = e => selectLayer(e.target.value);
+  $("kitSel").onchange = e => selectKit(e.target.value);
+  $("drumChSel").onchange = e => store.set("drumCh", e.target.value);
+  $("transSel").onchange = e => { live.releaseAll(); transpose = +e.target.value; store.set("trans", transpose); };
+  $("panicBtn").onclick = panic;
+  $("recBtn").onclick = () => rec ? stopRecording() : startRecording();
+  $("learnBtn").onclick = () => {
+    learnMode = !learnMode; learnTarget = null;
+    if (learnMode) log(t("learnLog"));
+    renderPads();
+  };
+  $("resetPadsBtn").onclick = () => { learned = {}; store.set("learned", learned); renderPads(); log(t("learnCleared")); };
+  document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  $("songList").addEventListener("click", onSongClick);
+  $("sharedList").addEventListener("click", onSongClick);
+  $("openFileBtn").onclick = () => $("fileInput").click();
+  $("fileInput").onchange = async e => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { const s = compactToSong(JSON.parse(await f.text())); songs.unshift(s); saveSongs(); renderSongs(); toast(t("savedMine") + ": " + s.name); }
+    catch { toast(t("badFile"), 4000); }
+  };
+}
+
+const pcDown = new Map();
+let pcOctave = 4;
+window.addEventListener("keydown", e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !ctx || /SELECT|INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  const c = e.code;
+  if (c === "KeyZ") { pcOctave = Math.max(1, pcOctave - 1); return; }
+  if (c === "KeyX") { pcOctave = Math.min(7, pcOctave + 1); return; }
+  if (c === "Space") { e.preventDefault(); livePedal(true); return; }
+  const d = /^Digit([1-8])$/.exec(c);
+  if (d) { liveDrum(PC_PAD_ROLES[d[1] - 1], 100); return; }
+  const k = PC_CODES.indexOf(c);
+  if (k >= 0) { const n = 12 * (pcOctave + 1) + k; pcDown.set(c, n); liveOn(n, 85); }
+});
+window.addEventListener("keyup", e => {
+  if (!ctx) return;
+  if (e.code === "Space") { livePedal(false); return; }
+  if (pcDown.has(e.code)) { liveOff(pcDown.get(e.code)); pcDown.delete(e.code); }
+});
+
+// ═════════════════════════ START ═════════════════════════
+initUI();
+readHash();
+$("startBtn").onclick = async () => {
+  $("startOverlay").style.display = "none";
+  if (ctx) return;
+  setupAudio();
+  await ctx.resume();
+  applyReverbLength();
+  selectInstrument($("instSel").value);
+  if ($("layerSel").value !== "none") selectLayer($("layerSel").value);
+  selectKit($("kitSel").value);
+  setupMidi();
+  if (sharedSong) { getInstrument(sharedSong.s.inst); getKit(sharedSong.s.kit); }
+};
+</script>
+</body>
+</html>
