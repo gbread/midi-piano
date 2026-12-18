@@ -101,6 +101,26 @@
   .shared { border-color: var(--accent2); }
   .shared h2 { color: var(--accent2) !important; }
 
+  /* výběr nástroje */
+  .instpick { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
+  .instpick input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+  .instrow { display: flex; gap: 6px; min-width: 0; }
+  .instrow select { flex: 1; min-width: 0; }
+
+  /* vizualizace */
+  .viztools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .vizchips { display: flex; flex-wrap: wrap; gap: 6px; margin-right: auto; }
+  .vizchips button { border-radius: 18px; padding: 6px 14px; }
+  .vizchips button.active { color: #111; border-color: transparent;
+    background: linear-gradient(90deg, #ff5a5a, #ffb84d, #f5e663, #6ee07a, #5ab8ff, #9b7bff, #e46cff); font-weight: 650; }
+  .vt { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
+  .vizwrap { position: relative; height: max(420px, calc(100vh - 290px)); border-radius: 12px; overflow: hidden;
+    background: #04050a; border: 1px solid var(--line); }
+  .vizwrap canvas { display: block; width: 100%; height: 100%; }
+  .vizwrap:fullscreen { border-radius: 0; border: none; height: 100vh; }
+  .vizname { position: absolute; left: 16px; top: 12px; font-size: 13px; letter-spacing: .5px; color: rgba(255,255,255,.45); pointer-events: none; }
+
   #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0;
     background: #2f3440; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px;
     max-width: min(560px, 90vw); transition: opacity .2s, transform .2s; z-index: 60; pointer-events: none; font-size: 14px; }
@@ -140,6 +160,7 @@
 <nav class="tabs">
   <button data-tab="play" class="active" data-i18n="tabPlay"></button>
   <button data-tab="songs"><span data-i18n="tabSongs"></span><span class="badge" id="songCount">0</span></button>
+  <button data-tab="viz" data-i18n="tabViz"></button>
 </nav>
 
 <main>
@@ -167,8 +188,12 @@
       <div>
         <section class="card">
           <h2 data-i18n="secSound"></h2>
+          <div class="instpick">
+            <input type="search" id="instSearch" autocomplete="off">
+            <span class="val" id="instCount"></span>
+          </div>
           <label class="row sel"><span data-i18n="instrument"></span>
-            <select id="instSel"></select></label>
+            <span class="instrow"><button class="small" id="instPrev">◀</button><select id="instSel"></select><button class="small" id="instNext">▶</button></span></label>
           <label class="row sel"><span data-i18n="layer"></span>
             <select id="layerSel"></select></label>
           <label class="row"><span data-i18n="layerVol"></span>
@@ -210,6 +235,22 @@
   </div>
 
   <!-- ─────────── NAHRÁVKY ─────────── -->
+  <!-- ─────────── VIZUALIZACE ─────────── -->
+  <div class="view" id="view-viz" hidden>
+    <div class="viztools">
+      <div class="vizchips" id="vizChips"></div>
+      <label class="vt"><span data-i18n="colorMode"></span> <select id="vizColor"></select></label>
+      <label class="vt"><span data-i18n="vizSong"></span> <select id="vizSongSel"></select></label>
+      <button id="vizSongBtn">▶</button>
+      <button id="vizFull" data-i18n="fullscreen"></button>
+    </div>
+    <div class="vizwrap" id="vizWrap">
+      <canvas id="vizCanvas"></canvas>
+      <div class="vizname" id="vizName"></div>
+    </div>
+    <p class="hint" data-i18n="vizHint"></p>
+  </div>
+
   <div class="view" id="view-songs" hidden>
     <section class="card shared" id="sharedCard" hidden>
       <h2 data-i18n="sharedTitle"></h2>
@@ -537,6 +578,78 @@ ja: {
 },
 };
 
+// Texty pro vizualizace a rozšířený výběr nástrojů (názvy 256 nástrojů General MIDI zůstávají anglicky,
+// jak je zvykem v hudebním softwaru – přeložené jsou skupiny a oblíbené nástroje).
+const I18N_MORE = {
+cs: { tabViz: "Vizualizace", viz: ["Duhové proudy","Ohňostroj","Kruhy na vodě","Mandala","Polární záře","Galaxie"],
+  colorMode: "Barvy", colorPc: "Duha v každé oktávě", colorPitch: "Duha přes celou klaviaturu", fullscreen: "Celá obrazovka",
+  vizHint: "Hraj – každý tón má svou barvu podle duhy, síla úhozu mění velikost a jas. Bicí rozblikají celou scénu. Celou obrazovku zavřeš klávesou Esc.",
+  vizSong: "Nahrávka", vizNoSong: "— vyber nahrávku —", search: "Hledat nástroj…", favorites: "Oblíbené", instCount: "{n} zvuků",
+  prevInst: "Předchozí nástroj", nextInst: "Další nástroj",
+  fam: ["Piana","Chromatické perkuse","Varhany","Kytary","Basy","Smyčcové nástroje","Soubory a sbory","Žesťové nástroje","Dřevěné jazýčkové","Flétny a píšťaly","Syntezátor – sólo","Syntezátor – plochy","Syntezátor – efekty","Etnické nástroje","Perkusní nástroje","Zvukové efekty"] },
+en: { tabViz: "Visualizer", viz: ["Rainbow streams","Fireworks","Ripples","Mandala","Aurora","Galaxy"],
+  colorMode: "Colors", colorPc: "Rainbow in every octave", colorPitch: "Rainbow across the keyboard", fullscreen: "Full screen",
+  vizHint: "Play – every note has its own rainbow color, and how hard you play changes size and brightness. Drums make the whole scene flash. Press Esc to leave full screen.",
+  vizSong: "Recording", vizNoSong: "— choose a recording —", search: "Search instruments…", favorites: "Favorites", instCount: "{n} sounds",
+  prevInst: "Previous instrument", nextInst: "Next instrument",
+  fam: ["Piano","Chromatic percussion","Organ","Guitar","Bass","Strings","Ensemble & choir","Brass","Reed","Pipe","Synth lead","Synth pad","Synth effects","Ethnic","Percussive","Sound effects"] },
+de: { tabViz: "Visualisierung", viz: ["Regenbogenströme","Feuerwerk","Wellenkreise","Mandala","Polarlicht","Galaxie"],
+  colorMode: "Farben", colorPc: "Regenbogen in jeder Oktave", colorPitch: "Regenbogen über die ganze Tastatur", fullscreen: "Vollbild",
+  vizHint: "Spiel los – jeder Ton hat seine eigene Regenbogenfarbe, die Anschlagstärke ändert Größe und Helligkeit. Drums lassen die ganze Szene aufblitzen. Mit Esc verlässt du das Vollbild.",
+  vizSong: "Aufnahme", vizNoSong: "— Aufnahme wählen —", search: "Instrument suchen…", favorites: "Favoriten", instCount: "{n} Klänge",
+  prevInst: "Vorheriges Instrument", nextInst: "Nächstes Instrument",
+  fam: ["Klavier","Chromatische Perkussion","Orgel","Gitarre","Bass","Streicher","Ensemble & Chor","Blechbläser","Rohrblatt","Flöten","Synth-Lead","Synth-Pad","Synth-Effekte","Ethno","Perkussiv","Soundeffekte"] },
+es: { tabViz: "Visualizador", viz: ["Corrientes arcoíris","Fuegos artificiales","Ondas en el agua","Mandala","Aurora boreal","Galaxia"],
+  colorMode: "Colores", colorPc: "Arcoíris en cada octava", colorPitch: "Arcoíris en todo el teclado", fullscreen: "Pantalla completa",
+  vizHint: "Toca: cada nota tiene su propio color del arcoíris y la fuerza cambia el tamaño y el brillo. La batería hace destellar toda la escena. Pulsa Esc para salir de la pantalla completa.",
+  vizSong: "Grabación", vizNoSong: "— elige una grabación —", search: "Buscar instrumento…", favorites: "Favoritos", instCount: "{n} sonidos",
+  prevInst: "Instrumento anterior", nextInst: "Instrumento siguiente",
+  fam: ["Piano","Percusión cromática","Órgano","Guitarra","Bajo","Cuerdas","Conjuntos y coros","Metales","Lengüeta","Flautas","Sintetizador solista","Pad de sintetizador","Efectos de sintetizador","Étnicos","Percusivos","Efectos de sonido"] },
+fr: { tabViz: "Visualiseur", viz: ["Flots arc-en-ciel","Feu d’artifice","Ronds dans l’eau","Mandala","Aurore boréale","Galaxie"],
+  colorMode: "Couleurs", colorPc: "Arc-en-ciel à chaque octave", colorPitch: "Arc-en-ciel sur tout le clavier", fullscreen: "Plein écran",
+  vizHint: "Joue : chaque note a sa couleur d’arc-en-ciel, la force du toucher change la taille et la luminosité. La batterie fait clignoter toute la scène. Échap pour quitter le plein écran.",
+  vizSong: "Enregistrement", vizNoSong: "— choisis un enregistrement —", search: "Rechercher un instrument…", favorites: "Favoris", instCount: "{n} sons",
+  prevInst: "Instrument précédent", nextInst: "Instrument suivant",
+  fam: ["Piano","Percussions chromatiques","Orgue","Guitare","Basse","Cordes","Ensembles et chœurs","Cuivres","Anches","Flûtes","Synthé solo","Nappes de synthé","Effets de synthé","Instruments du monde","Percussions","Effets sonores"] },
+it: { tabViz: "Visualizzatore", viz: ["Flussi arcobaleno","Fuochi d’artificio","Cerchi nell’acqua","Mandala","Aurora boreale","Galassia"],
+  colorMode: "Colori", colorPc: "Arcobaleno in ogni ottava", colorPitch: "Arcobaleno su tutta la tastiera", fullscreen: "Schermo intero",
+  vizHint: "Suona: ogni nota ha il suo colore dell’arcobaleno, la forza del tocco cambia dimensione e luminosità. La batteria fa lampeggiare tutta la scena. Premi Esc per uscire dallo schermo intero.",
+  vizSong: "Registrazione", vizNoSong: "— scegli una registrazione —", search: "Cerca strumento…", favorites: "Preferiti", instCount: "{n} suoni",
+  prevInst: "Strumento precedente", nextInst: "Strumento successivo",
+  fam: ["Pianoforte","Percussioni cromatiche","Organo","Chitarra","Basso","Archi","Ensemble e cori","Ottoni","Ance","Flauti","Synth solista","Pad synth","Effetti synth","Etnici","Percussivi","Effetti sonori"] },
+pt: { tabViz: "Visualizador", viz: ["Correntes arco-íris","Fogos de artifício","Ondas na água","Mandala","Aurora boreal","Galáxia"],
+  colorMode: "Cores", colorPc: "Arco-íris em cada oitava", colorPitch: "Arco-íris no teclado inteiro", fullscreen: "Tela cheia",
+  vizHint: "Toque: cada nota tem sua própria cor do arco-íris, a força do toque muda o tamanho e o brilho. A bateria faz a cena inteira piscar. Pressione Esc para sair da tela cheia.",
+  vizSong: "Gravação", vizNoSong: "— escolha uma gravação —", search: "Buscar instrumento…", favorites: "Favoritos", instCount: "{n} sons",
+  prevInst: "Instrumento anterior", nextInst: "Próximo instrumento",
+  fam: ["Piano","Percussão cromática","Órgão","Guitarra","Baixo","Cordas","Conjuntos e coros","Metais","Palhetas","Flautas","Synth solo","Pad de synth","Efeitos de synth","Étnicos","Percussivos","Efeitos sonoros"] },
+pl: { tabViz: "Wizualizacja", viz: ["Tęczowe strumienie","Fajerwerki","Kręgi na wodzie","Mandala","Zorza polarna","Galaktyka"],
+  colorMode: "Kolory", colorPc: "Tęcza w każdej oktawie", colorPitch: "Tęcza przez całą klawiaturę", fullscreen: "Pełny ekran",
+  vizHint: "Graj – każdy dźwięk ma swój kolor tęczy, siła uderzenia zmienia wielkość i jasność. Perkusja rozświetla całą scenę. Klawiszem Esc wyjdziesz z pełnego ekranu.",
+  vizSong: "Nagranie", vizNoSong: "— wybierz nagranie —", search: "Szukaj instrumentu…", favorites: "Ulubione", instCount: "dźwięki: {n}",
+  prevInst: "Poprzedni instrument", nextInst: "Następny instrument",
+  fam: ["Fortepiany","Perkusja chromatyczna","Organy","Gitary","Basy","Smyczki","Zespoły i chóry","Dęte blaszane","Stroikowe","Flety","Syntezator – solo","Syntezator – plamy","Syntezator – efekty","Etniczne","Perkusyjne","Efekty dźwiękowe"] },
+uk: { tabViz: "Візуалізація", viz: ["Веселкові потоки","Феєрверк","Кола на воді","Мандала","Північне сяйво","Галактика"],
+  colorMode: "Кольори", colorPc: "Веселка в кожній октаві", colorPitch: "Веселка на всю клавіатуру", fullscreen: "Повний екран",
+  vizHint: "Грай – кожна нота має свій колір веселки, сила удару змінює розмір і яскравість. Ударні змушують спалахувати всю сцену. Esc – вийти з повного екрана.",
+  vizSong: "Запис", vizNoSong: "— вибери запис —", search: "Пошук інструмента…", favorites: "Улюблені", instCount: "звуків: {n}",
+  prevInst: "Попередній інструмент", nextInst: "Наступний інструмент",
+  fam: ["Фортепіано","Хроматичні ударні","Орган","Гітара","Бас","Струнні","Ансамблі та хори","Мідні духові","Язичкові","Флейти","Синт-соло","Синт-пади","Синт-ефекти","Етнічні","Перкусійні","Звукові ефекти"] },
+zh: { tabViz: "可视化", viz: ["彩虹光流","烟花","水波涟漪","曼陀罗","极光","星系"],
+  colorMode: "颜色", colorPc: "每个八度一道彩虹", colorPitch: "整个键盘一道彩虹", fullscreen: "全屏",
+  vizHint: "开始演奏吧——每个音都有自己的彩虹颜色，力度会改变大小和亮度。鼓声会让整个画面闪烁。按 Esc 退出全屏。",
+  vizSong: "录音", vizNoSong: "— 选择录音 —", search: "搜索乐器…", favorites: "收藏", instCount: "{n} 种音色",
+  prevInst: "上一个乐器", nextInst: "下一个乐器",
+  fam: ["钢琴","色彩打击乐","风琴","吉他","贝斯","弦乐","合奏与合唱","铜管","簧管","笛类","合成主音","合成铺底","合成效果","民族乐器","打击乐","音效"] },
+ja: { tabViz: "ビジュアライザー", viz: ["レインボーストリーム","花火","水の波紋","マンダラ","オーロラ","ギャラクシー"],
+  colorMode: "カラー", colorPc: "オクターブごとに虹色", colorPitch: "鍵盤全体で虹色", fullscreen: "全画面",
+  vizHint: "弾いてみよう：音ごとに虹の色があり、タッチの強さで大きさと明るさが変わります。ドラムで画面全体が光ります。Esc で全画面を終了。",
+  vizSong: "録音", vizNoSong: "— 録音を選択 —", search: "楽器を検索…", favorites: "お気に入り", instCount: "{n} 音色",
+  prevInst: "前の楽器", nextInst: "次の楽器",
+  fam: ["ピアノ","クロマチックパーカッション","オルガン","ギター","ベース","ストリングス","アンサンブル・合唱","金管","リード","パイプ","シンセリード","シンセパッド","シンセエフェクト","民族楽器","打楽器","効果音"] },
+};
+for (const l of Object.keys(I18N_MORE)) Object.assign(I18N[l], I18N_MORE[l]);
+
 const store = {
   get(k, d) { try { const v = localStorage.getItem("midipiano." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("midipiano." + k, JSON.stringify(v)); } catch {} },
@@ -580,7 +693,46 @@ const INSTRUMENTS = [
   { id: "cello",   type: "sf", sf: "cello", loop: true },
   { id: "bass",    type: "sf", sf: "acoustic_bass" },
 ];
-const instName = id => { const i = INSTRUMENTS.findIndex(x => x.id === id); return i < 0 ? id : (I18N[lang].inst || I18N.en.inst)[i]; };
+// výše jsou „oblíbené“ (přeložené názvy); níže všech 128 nástrojů General MIDI ve dvou zvukových sadách
+INSTRUMENTS.forEach(d => { d.fav = true; d.kit = "MusyngKite"; });
+const GM_NAMES = `acoustic_grand_piano bright_acoustic_piano electric_grand_piano honkytonk_piano electric_piano_1 electric_piano_2 harpsichord clavinet
+celesta glockenspiel music_box vibraphone marimba xylophone tubular_bells dulcimer
+drawbar_organ percussive_organ rock_organ church_organ reed_organ accordion harmonica tango_accordion
+acoustic_guitar_nylon acoustic_guitar_steel electric_guitar_jazz electric_guitar_clean electric_guitar_muted overdriven_guitar distortion_guitar guitar_harmonics
+acoustic_bass electric_bass_finger electric_bass_pick fretless_bass slap_bass_1 slap_bass_2 synth_bass_1 synth_bass_2
+violin viola cello contrabass tremolo_strings pizzicato_strings orchestral_harp timpani
+string_ensemble_1 string_ensemble_2 synth_strings_1 synth_strings_2 choir_aahs voice_oohs synth_choir orchestra_hit
+trumpet trombone tuba muted_trumpet french_horn brass_section synth_brass_1 synth_brass_2
+soprano_sax alto_sax tenor_sax baritone_sax oboe english_horn bassoon clarinet
+piccolo flute recorder pan_flute blown_bottle shakuhachi whistle ocarina
+lead_1_square lead_2_sawtooth lead_3_calliope lead_4_chiff lead_5_charang lead_6_voice lead_7_fifths lead_8_bass__lead
+pad_1_new_age pad_2_warm pad_3_polysynth pad_4_choir pad_5_bowed pad_6_metallic pad_7_halo pad_8_sweep
+fx_1_rain fx_2_soundtrack fx_3_crystal fx_4_atmosphere fx_5_brightness fx_6_goblins fx_7_echoes fx_8_scifi
+sitar banjo shamisen koto kalimba bagpipe fiddle shanai
+tinkle_bell agogo steel_drums woodblock taiko_drum melodic_tom synth_drum reverse_cymbal
+guitar_fret_noise breath_noise seashore bird_tweet telephone_ring helicopter applause gunshot`.split(/\s+/);
+const SOUND_SETS = [{ id: "mk", kit: "MusyngKite", label: "Studio" }, { id: "fl", kit: "FluidR3_GM", label: "Classic" }];
+// držené (smyčkované) nástroje podle čísla programu GM
+const loopProg = p => (p >= 16 && p <= 23) || (p >= 40 && p <= 44) || (p >= 48 && p <= 54) || (p >= 56 && p <= 95)
+  || (p >= 96 && p <= 103 && p !== 98) || (p >= 109 && p <= 111);
+for (const set of SOUND_SETS) GM_NAMES.forEach((sf, prog) =>
+  INSTRUMENTS.push({ id: set.id + ":" + sf, type: "sf", sf, kit: set.kit, set: set.id, prog, loop: loopProg(prog) }));
+const INST_BY_ID = new Map(INSTRUMENTS.map(d => [d.id, d]));
+const GM_PRETTY = { honkytonk_piano: "Honky-tonk Piano", lead_8_bass__lead: "Lead 8 (Bass + Lead)", fx_8_scifi: "FX 8 (Sci-fi)",
+  choir_aahs: "Choir Aahs", voice_oohs: "Voice Oohs", acoustic_guitar_nylon: "Nylon Guitar", acoustic_guitar_steel: "Steel Guitar" };
+function gmTitle(sf) {
+  if (GM_PRETTY[sf]) return GM_PRETTY[sf];
+  const cap = s => s.replace(/(^|\s)\S/g, c => c.toUpperCase());
+  const m = /^(lead|pad|fx)_(\d)_(.+)$/.exec(sf);
+  if (m) return (m[1] === "fx" ? "FX" : cap(m[1])) + " " + m[2] + " (" + cap(m[3].replace(/_/g, " ")) + ")";
+  return cap(sf.replace(/_/g, " "));
+}
+const instName = id => {
+  const d = INST_BY_ID.get(id);
+  if (!d) return id;
+  if (d.fav) return (I18N[lang].inst || I18N.en.inst)[INSTRUMENTS.indexOf(d)];
+  return gmTitle(d.sf) + " · " + SOUND_SETS.find(s => s.id === d.set).label;
+};
 
 const KITS = [
   { id: "LM-2",           name: null },
@@ -663,6 +815,10 @@ function setupAudio() {
   limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20;
   limiter.attack.value = 0.001; limiter.release.value = 0.1;
   master.connect(comp).connect(limiter).connect(ctx.destination);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0.82;
+  limiter.connect(analyser);
+  Viz.setAnalyser(analyser);
 
   revIn = ctx.createGain();
   const pre = ctx.createDelay(0.2); pre.delayTime.value = 0.022;
@@ -702,8 +858,9 @@ function applyReverbLength() {
 // takže u držených tónů je slyšet opakování vibrata. Tady se držený tón prodlužuje
 // delšími, náhodně vybranými úseky ze stabilní části samplu, které se plynule prolínají
 // (equal-power crossfade). Doznívající nástroje na konci samplu jemně dozní místo utnutí.
-const SF_BASE = "https://gleitz.github.io/midi-js-soundfonts/MusyngKite/";
-const SF_GAIN = 2.3; // srovnáno na hlasitost původního přehrávače
+const SF_BASE = "https://gleitz.github.io/midi-js-soundfonts/";
+const SF_GAIN = 2.3;   // srovnáno na hlasitost původního přehrávače
+const SF_REF = 0.018;  // referenční hlasitost samplu – nástroje se k ní částečně srovnají
 const NOTE_INDEX = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 function toMidiName(s) {
   const m = /^([A-G])([b#]?)(-?\d)$/.exec(s);
@@ -715,14 +872,19 @@ const FADE_IN = Float32Array.from({ length: XF_N }, (_, i) => Math.sin(i / (XF_N
 const FADE_OUT = Float32Array.from({ length: XF_N }, (_, i) => Math.cos(i / (XF_N - 1) * Math.PI / 2));
 
 class SfInstrument {
-  constructor(ctx, { destination, instrument, loop = false, gain = 1 }) {
-    this.ctx = ctx; this.dest = destination; this.loop = loop; this.gain = gain;
+  constructor(ctx, { destination, instrument, kit = "MusyngKite", loop = false, gain = 1 }) {
+    this.ctx = ctx; this.dest = destination; this.loop = loop; this.gain = gain; this.norm = 1;
     this.buffers = new Map(); this.keys = []; this.voices = new Map();
-    this.load = this._load(instrument).then(() => this);
+    this.load = this._load(instrument, kit).then(() => this);
     this._timer = setInterval(() => this._schedule(), 40);
   }
-  async _load(name) {
-    const res = await fetch(SF_BASE + name + "-ogg.js");
+  dispose() {
+    clearInterval(this._timer);
+    this.stop();
+    setTimeout(() => this.buffers.clear(), 1500);
+  }
+  async _load(name, kit) {
+    const res = await fetch(SF_BASE + kit + "/" + name + "-ogg.js");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const js = await res.text();
     const re = /"([A-G][b#]?-?\d)":\s*"data:audio\/[a-z]+;base64,([^"]+)"/g;
@@ -736,6 +898,15 @@ class SfInstrument {
     await Promise.all(jobs);
     if (!this.buffers.size) throw new Error("no samples");
     this.keys = [...this.buffers.keys()].sort((a, b) => a - b);
+    // hlasitost: změř referenční tón (C4) a nástroj částečně srovnej, ať zvukové sady nejsou různě hlasité
+    const ref = this.buffers.get(this._nearest(60));
+    let s = 0, n = 0;
+    for (let c = 0; c < ref.numberOfChannels; c++) {
+      const d = ref.getChannelData(c), len = Math.min(d.length, ref.sampleRate * 1.5);
+      for (let i = 0; i < len; i++) { s += d[i] * d[i]; n++; }
+    }
+    const rms = Math.sqrt(s / Math.max(1, n));
+    if (rms > 1e-5) this.norm = Math.min(3, Math.max(0.35, Math.pow(SF_REF / rms, 0.6)));
   }
   _nearest(note) {
     let best = this.keys[0];
@@ -767,7 +938,7 @@ class SfInstrument {
     lp.type = "lowpass"; lp.Q.value = 0.4;
     lp.frequency.value = 1600 + 17000 * vel * vel;   // silnější úhoz = jasnější tón
     out.connect(lp).connect(this.dest);
-    const level = this.gain * Math.pow(vel, 1.5);
+    const level = this.gain * this.norm * Math.pow(vel, 1.5);
     out.gain.setValueAtTime(0, t0);
     out.gain.linearRampToValueAtTime(level, t0 + 0.004);
     const id = stopId ?? note;
@@ -846,12 +1017,16 @@ function setLoading(delta) {
 }
 
 function getInstrument(id) {
-  if (!INSTRUMENTS.some(i => i.id === id)) id = "grand";
-  if (instCache.has(id)) return instCache.get(id);
-  const def = INSTRUMENTS.find(i => i.id === id);
+  if (!INST_BY_ID.has(id)) id = "grand";
+  if (instCache.has(id)) {
+    const e = instCache.get(id);
+    instCache.delete(id); instCache.set(id, e);   // naposledy použité na konec (LRU)
+    return e;
+  }
+  const def = INST_BY_ID.get(id);
   const inst = def.type === "piano"
     ? new SplendidGrandPiano(ctx, { destination: keysBus, decayTime: 0.45, volume: 100 })
-    : new SfInstrument(ctx, { destination: keysBus, instrument: def.sf, loop: !!def.loop, gain: SF_GAIN });
+    : new SfInstrument(ctx, { destination: keysBus, instrument: def.sf, kit: def.kit, loop: !!def.loop, gain: SF_GAIN });
   const entry = { id, inst, ready: false, promise: null };
   setLoading(1);
   entry.promise = inst.load.then(() => { entry.ready = true; })
@@ -889,8 +1064,19 @@ function getKit(id) {
   return entry;
 }
 
-function selectInstrument(id) { live.releaseAll(); mainInst = getInstrument(id); store.set("inst", id); }
-function selectLayer(id) { live.releaseAll(); layerInst = id === "none" ? null : getInstrument(id); store.set("layer", id); }
+// Každý nástroj zabere v paměti desítky MB – držíme jen ty používané a pár naposledy zkoušených.
+function evictInstruments() {
+  const keep = new Set(["grand", mainInst?.id, layerInst?.id]);
+  if (player) { keep.add(player.song.s.inst); keep.add(player.song.s.layer); }
+  const extra = [...instCache.keys()].filter(id => !keep.has(id));
+  while (extra.length > 2) {
+    const id = extra.shift(), e = instCache.get(id);
+    instCache.delete(id);
+    e.promise.then(() => { try { e.inst.dispose?.(); } catch {} });
+  }
+}
+function selectInstrument(id) { live.releaseAll(); mainInst = getInstrument(id); store.set("inst", mainInst.id); evictInstruments(); }
+function selectLayer(id) { live.releaseAll(); layerInst = id === "none" ? null : getInstrument(id); store.set("layer", id); evictInstruments(); }
 function selectKit(id) {
   store.set("kit", id);
   currentKit = getKit(id);
@@ -928,7 +1114,7 @@ function makeEngine(getLayers) {
       }
       if (stops.length) sounding.set(n, stops);
       held.add(n);
-      visualAt(() => keyVisual(n, "on"), at);
+      visualAt(() => keyVisual(n, "on", v), at);
     },
     off(n, at) {
       held.delete(n);
@@ -959,7 +1145,7 @@ function playDrum(kit, roleId, v, at) {
     try { kit.dm.stop({ stopId: kit.map.hho, time: (at ?? ctx.currentTime) + 0.01 }); } catch {}
   }
   kit.dm.start({ note: sample, velocity: roleId === "hhp" ? Math.round(v * 0.75) : v, time: at });
-  visualAt(() => flashPad(roleId), at);
+  visualAt(() => flashPad(roleId, v), at);
 }
 
 let transpose = 0;
@@ -974,7 +1160,7 @@ function liveOff(note) { const n = note + transpose; live.off(n); recEvent(1, n,
 function livePedal(on) { if (on === live.sustain) return; live.pedal(on); $("pedalInd").classList.toggle("on", on); recEvent(3, on ? 1 : 0, 0); }
 function liveDrum(roleId, vel) {
   const v = curve(vel);
-  if (!currentKit?.ready) flashPad(roleId);
+  if (!currentKit?.ready) flashPad(roleId, v);
   playDrum(currentKit, roleId, v);
   recEvent(2, roleIndex(roleId), v);
 }
@@ -1032,6 +1218,12 @@ function onMidi(e) {
     }
     if (role) { if (on) liveDrum(role, d2); return; }
     on ? liveOn(d1, d2) : liveOff(d1);
+  } else if (type === 0xc0) {
+    // Program Change z MIDI zařízení přepne nástroj (General MIDI, ve stávající zvukové sadě)
+    if (isDrumChannel(ch)) return;
+    const id = (mainInst?.id?.startsWith("fl:") ? "fl:" : "mk:") + GM_NAMES[d1];
+    pickInstrument(id);
+    log(`${t("logCh")} ${String(ch).padStart(2)}  Program ${d1 + 1} → ${instName(id)}`);
   } else if (type === 0xb0) {
     if (d1 === 64) livePedal(d2 >= 64);
     else if (d1 === 120 || d1 === 123) panic();
@@ -1259,6 +1451,349 @@ async function readHash() {
 }
 window.addEventListener("hashchange", readHash);
 
+// ═════════════════════════ VIZUALIZACE ═════════════════════════
+// Každý tón má svou barvu: buď duha v každé oktávě (C červená … H fialová),
+// nebo jedna duha přes celou klaviaturu. Síla úhozu mění velikost a jas, bicí rozblikají scénu.
+const Viz = (() => {
+  const active = new Map();          // nota → { n, v, t }
+  const drums = [];
+  let canvas, g, W = 0, H = 0, dpr = 1, running = false, last = 0;
+  let mode = store.get("viz", 0), colorMode = store.get("vizColor", "pc");
+  let analyser = null, freq = null, wave = null, energy = 0;
+  const now = () => performance.now() / 1000;
+  const TAU = Math.PI * 2;
+  const hue = n => colorMode === "pitch" ? Math.max(0, Math.min(1, (n - 21) / 87)) * 300 : (((n % 12) + 12) % 12) * (300 / 11);
+  const col = (n, l = 60, a = 1) => `hsla(${hue(n).toFixed(1)},100%,${l}%,${Math.max(0, a).toFixed(3)})`;
+  const xOf = n => ((n - 21) + 0.5) / 88 * W;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  function fade(a) {
+    g.globalCompositeOperation = "source-over";
+    g.fillStyle = `rgba(4,5,10,${a})`; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = "lighter";
+  }
+  function glow(x, y, r, n, a = 1) {
+    if (r <= 0) return;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, col(n, 88, a)); gr.addColorStop(0.25, col(n, 62, a * 0.55)); gr.addColorStop(1, col(n, 55, 0));
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  }
+
+  // 1 ── Duhové proudy: tóny stoupají z klaviatury jako světelné sloupce
+  const streams = {
+    bars: [],
+    reset() { this.bars = []; },
+    on(n, v, t) { this.bars.push({ n, v, t0: t, t1: null }); },
+    off(n, t) { for (let i = this.bars.length - 1; i >= 0; i--) { const b = this.bars[i]; if (b.n === n && b.t1 === null) { b.t1 = t; break; } } },
+    frame(t) {
+      g.globalCompositeOperation = "source-over";
+      const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#020309"); bg.addColorStop(1, "#0a0b16");
+      g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      const kbH = Math.max(36, H * 0.09), base = H - kbH, speed = H * 0.3, cw = W / 88;
+      g.globalCompositeOperation = "lighter";
+      this.bars = this.bars.filter(b => b.t1 === null || base - (t - b.t1) * speed > -30);
+      for (const b of this.bars) {
+        const yTop = base - (t - b.t0) * speed, yBot = b.t1 === null ? base : base - (t - b.t1) * speed;
+        const w = cw * 0.86, x = xOf(b.n) - w / 2, h = Math.max(3, yBot - yTop), a = 0.35 + b.v / 127 * 0.65;
+        let gr = g.createLinearGradient(0, yTop, 0, yBot);
+        gr.addColorStop(0, col(b.n, 75, 0.08)); gr.addColorStop(0.6, col(b.n, 62, a * 0.8)); gr.addColorStop(1, col(b.n, 70, a));
+        g.fillStyle = gr; g.beginPath(); g.roundRect(x, yTop, w, h, Math.min(w / 2, 5)); g.fill();
+        g.fillStyle = col(b.n, 60, a * 0.14); g.beginPath(); g.roundRect(x - w, yTop - 4, w * 3, h + 8, w); g.fill();
+        if (b.t1 === null) glow(xOf(b.n), base, cw * (2.2 + b.v / 35), b.n, 0.9);
+      }
+      g.globalCompositeOperation = "source-over";
+      for (let n = 21; n <= 108; n++) {
+        const black = [1, 3, 6, 8, 10].includes(n % 12), on = active.has(n);
+        g.fillStyle = on ? col(n, 62) : black ? "#14161c" : "#2b2e38";
+        const y = base + 6 + (black ? 0 : kbH * 0.18);
+        g.fillRect(xOf(n) - cw * 0.43, y, cw * 0.86, kbH * (black ? 0.5 : 0.6) - 6);
+      }
+      g.font = `600 ${Math.max(10, Math.min(16, cw * 0.9)) | 0}px system-ui, sans-serif`;
+      g.textAlign = "center"; g.fillStyle = "rgba(255,255,255,.9)";
+      for (const a of active.values()) g.fillText(noteName(a.n), xOf(a.n), base - cw * 2.6 - 6);
+    },
+  };
+
+  // 2 ── Ohňostroj: každý tón vybuchne v barevný ohňostroj, držené tóny jiskří
+  const fireworks = {
+    ps: [],
+    reset() { this.ps = []; },
+    pos(n, v) { return [xOf(n), H * (0.8 - v / 127 * 0.55) + Math.sin(n * 1.31) * H * 0.06]; },
+    burst(x, y, n, v, count, spread = 1) {
+      for (let i = 0; i < count; i++) {
+        const a = rnd(0, TAU), s = rnd(0.15, 1) * (60 + v * 3.4) * spread;
+        this.ps.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 20, h: hue(n) + rnd(-14, 14), life: rnd(1, 2.2), age: 0, size: rnd(1.5, 3.2) });
+      }
+    },
+    on(n, v) { const [x, y] = this.pos(n, v); this.burst(x, y, n, v, 28 + v * 0.55 | 0); },
+    off() {},
+    frame(t, dt) {
+      fade(0.17);
+      for (const a of active.values()) if (Math.random() < 0.45) { const [x, y] = this.pos(a.n, a.v); this.burst(x, y, a.n, 25, 1, 0.6); }
+      if (this.ps.length > 5000) this.ps.splice(0, this.ps.length - 5000);
+      this.ps = this.ps.filter(p => (p.age += dt) < p.life);
+      for (const p of this.ps) {
+        p.vy += 75 * dt; p.vx *= 0.986; p.vy *= 0.986; p.x += p.vx * dt; p.y += p.vy * dt;
+        const k = 1 - p.age / p.life, s = p.size * (0.5 + k);
+        g.fillStyle = `hsla(${p.h.toFixed(1)},100%,${(48 + 18 * k) | 0}%,${(k * 0.85).toFixed(3)})`;
+        g.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+      }
+      for (const a of active.values()) { const [x, y] = this.pos(a.n, a.v); glow(x, y, 16 + a.v / 4, a.n, 0.6); }
+    },
+  };
+
+  // 3 ── Kruhy na vodě: tóny dopadají jako kapky, držené tóny dál vlní hladinu
+  const ripples = {
+    rs: [],
+    reset() { this.rs = []; },
+    pos(n) { return [xOf(n), H * 0.5 + Math.sin(n * 2.399) * H * 0.33]; },
+    add(n, v, t, big) { const [x, y] = this.pos(n); this.rs.push({ x, y, n, v, t0: t, life: big ? 3.4 : 2.4, sp: (big ? 75 : 50) + v * 0.9 }); },
+    on(n, v, t) { this.add(n, v, t, true); },
+    off() {},
+    frame(t) {
+      fade(0.2);
+      for (const a of active.values()) if (t - (a.lastR ?? a.t) > 0.42) { a.lastR = t; this.add(a.n, a.v * 0.7, t, false); }
+      this.rs = this.rs.filter(r => t - r.t0 < r.life);
+      for (const r of this.rs) {
+        const age = t - r.t0, k = 1 - age / r.life, rad = age * r.sp;
+        g.lineWidth = 1.2 + r.v / 45 * k;
+        g.strokeStyle = col(r.n, 64, k * 0.9); g.beginPath(); g.arc(r.x, r.y, rad, 0, TAU); g.stroke();
+        g.strokeStyle = col(r.n, 78, k * 0.4); g.beginPath(); g.arc(r.x, r.y, rad * 0.6, 0, TAU); g.stroke();
+        g.strokeStyle = col(r.n, 85, k * 0.18); g.beginPath(); g.arc(r.x, r.y, rad * 0.3, 0, TAU); g.stroke();
+      }
+      for (const a of active.values()) { const [x, y] = this.pos(a.n); glow(x, y, 18 + a.v / 2.4, a.n, 0.95); }
+    },
+  };
+
+  // 4 ── Mandala: 12 tónů v kruhu, souzvuky kreslí obrazce zrcadlené do šesti stran
+  const mandala = {
+    fading: [], rot: 0,
+    reset() { this.fading = []; },
+    on() {},
+    off(n, t, a) { this.fading.push({ n, v: a.v, t1: t }); },
+    frame(t, dt) {
+      fade(0.16);
+      this.rot += dt * (0.05 + energy * 0.5);
+      const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.43;
+      const pt = (n, extra) => {
+        const ang = (((n % 12) + 12) % 12) / 12 * TAU - Math.PI / 2 + this.rot + extra;
+        const oct = Math.floor(n / 12) - 1, r = R * (0.25 + Math.max(0, Math.min(1, (oct - 1) / 6)) * 0.75);
+        return [cx + Math.cos(ang) * r, cy + Math.sin(ang) * r];
+      };
+      g.font = `600 ${Math.max(11, R * 0.06) | 0}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+      for (let pc = 0; pc < 12; pc++) {
+        const ang = pc / 12 * TAU - Math.PI / 2 + this.rot;
+        g.fillStyle = col(60 + pc, 60, 0.35);
+        g.fillText(NOTE_NAMES[pc], cx + Math.cos(ang) * R * 1.09, cy + Math.sin(ang) * R * 1.09);
+        g.beginPath(); g.arc(cx + Math.cos(ang) * R, cy + Math.sin(ang) * R, 3, 0, TAU); g.fill();
+      }
+      g.textBaseline = "alphabetic";
+      this.fading = this.fading.filter(f => t - f.t1 < 1.4 && !active.has(f.n));
+      const list = [...[...active.values()].map(a => ({ n: a.n, v: a.v, k: 1 })),
+                    ...this.fading.map(f => ({ n: f.n, v: f.v, k: 1 - (t - f.t1) / 1.4 }))];
+      // tóny akordu seřazené podle úhlu tvoří obrazec; ten se zrcadlí do šesti stran
+      list.sort((a, b) => (((a.n % 12) + 12) % 12) - (((b.n % 12) + 12) % 12) || a.n - b.n);
+      for (let s = 0; s < 6; s++) {
+        const extra = s * TAU / 6, mul = s === 0 ? 1 : 0.2;
+        const pts = list.map(o => ({ ...o, p: pt(o.n, extra) }));
+        for (const o of pts) {   // okvětní lístky ze středu
+          const [x, y] = o.p, mx = (cx + x) / 2, my = (cy + y) / 2, dx = (y - cy) * 0.3, dy = (cx - x) * 0.3;
+          g.fillStyle = col(o.n, 55, 0.08 * o.k * mul);
+          g.beginPath(); g.moveTo(cx, cy); g.quadraticCurveTo(mx + dx, my + dy, x, y); g.quadraticCurveTo(mx - dx, my - dy, cx, cy); g.fill();
+          g.strokeStyle = col(o.n, 62, 0.35 * o.k * mul); g.lineWidth = 1; g.stroke();
+        }
+        if (pts.length > 1) {
+          g.lineWidth = s === 0 ? 2.5 : 1.2;
+          for (let i = 0; i < pts.length; i++) {
+            const a = pts[i], b = pts[(i + 1) % pts.length], k = Math.min(a.k, b.k) * mul;
+            if (pts.length === 2 && i === 1) break;
+            const gr = g.createLinearGradient(a.p[0], a.p[1], b.p[0], b.p[1]);
+            gr.addColorStop(0, col(a.n, 62, k * 0.95)); gr.addColorStop(1, col(b.n, 62, k * 0.95));
+            g.strokeStyle = gr; g.beginPath(); g.moveTo(a.p[0], a.p[1]); g.lineTo(b.p[0], b.p[1]); g.stroke();
+          }
+        }
+        if (s === 0) for (const o of pts) glow(o.p[0], o.p[1], (12 + o.v / 4) * (0.6 + 0.4 * o.k), o.n, o.k * 0.9);
+      }
+      const cr = R * (0.06 + energy * 0.22);
+      const gr = g.createRadialGradient(cx, cy, 0, cx, cy, cr);
+      gr.addColorStop(0, `rgba(255,245,230,${Math.min(0.35, 0.08 + energy * 0.8)})`); gr.addColorStop(1, "rgba(255,240,220,0)");
+      g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, cr, 0, TAU); g.fill();
+    },
+  };
+
+  // 5 ── Polární záře: spektrum zvuku jako duhové závoje, tóny jako světelné záclony
+  const aurora = {
+    stars: [],
+    reset() { this.stars = Array.from({ length: 170 }, () => [Math.random(), Math.random() * 0.75, Math.random() * TAU]); },
+    xF(f) { return Math.log2(f / 27.5) / Math.log2(4186 / 27.5) * W; },
+    on() {}, off() {},
+    frame(t) {
+      fade(0.3);
+      for (const [sx, sy, ph] of this.stars) {
+        g.fillStyle = `rgba(220,230,255,${(0.15 + 0.35 * Math.sin(t * 1.7 + ph) ** 2).toFixed(3)})`;
+        g.fillRect(sx * W, sy * H, 1.6, 1.6);
+      }
+      if (analyser) {
+        analyser.getByteFrequencyData(freq);
+        const bins = freq.length, nyq = analyser.context.sampleRate / 2;
+        for (let layer = 0; layer < 3; layer++) {
+          g.beginPath(); g.moveTo(0, H);
+          for (let x = 0; x <= W + 6; x += 6) {
+            const f = 27.5 * Math.pow(4186 / 27.5, x / W), bi = Math.min(bins - 2, Math.round(f / nyq * bins));
+            const m = (freq[bi] + freq[bi + 1]) / 510;
+            g.lineTo(x, H - m * H * (0.9 - layer * 0.2) - (Math.sin(x * 0.011 + t * (0.6 + layer * 0.45)) + 1) * 10 - layer * 6);
+          }
+          g.lineTo(W, H); g.closePath();
+          const gr = g.createLinearGradient(0, 0, W, 0);
+          for (let i = 0; i <= 6; i++) gr.addColorStop(i / 6, `hsla(${i * 50},100%,${55 + layer * 10}%,${(0.3 - layer * 0.07).toFixed(2)})`);
+          g.fillStyle = gr; g.fill();
+        }
+      }
+      for (const a of active.values()) {
+        const x = this.xF(440 * Math.pow(2, (a.n - 69) / 12)), w = 8 + a.v / 7;
+        const gr = g.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, col(a.n, 70, 0)); gr.addColorStop(0.3, col(a.n, 66, 0.15 + a.v / 127 * 0.4)); gr.addColorStop(1, col(a.n, 60, 0.06));
+        g.fillStyle = gr; g.beginPath();
+        for (let y = 0; y <= H; y += 12) { const xx = x + Math.sin(y * 0.018 + t * 2.2 + a.n) * 16; y === 0 ? g.moveTo(xx - w, y) : g.lineTo(xx - w, y); }
+        for (let y = Math.floor(H / 12) * 12; y >= 0; y -= 12) g.lineTo(x + Math.sin(y * 0.018 + t * 2.2 + a.n) * 16 + w, y);
+        g.closePath(); g.fill();
+      }
+    },
+  };
+
+  // 6 ── Galaxie: klaviatura stočená do spirály, melodie kreslí dráhy komet mezi hvězdami
+  const galaxy = {
+    trail: [], stars: [], rot: 0,
+    reset() { this.trail = []; this.stars = Array.from({ length: 240 }, () => ({ a: Math.random() * TAU, r: Math.sqrt(Math.random()), ph: Math.random() * TAU })); },
+    pos(n) {
+      const R = Math.min(W, H) * 0.47, k = (n - 21) / 87, ang = (n - 21) / 12 * TAU + this.rot, r = R * (0.1 + k * 0.9);
+      return [W / 2 + Math.cos(ang) * r, H / 2 + Math.sin(ang) * r * 0.85];
+    },
+    on(n, v, t) { this.trail.push({ n, v, t }); if (this.trail.length > 80) this.trail.shift(); },
+    off() {},
+    frame(t, dt) {
+      fade(0.22);
+      this.rot += dt * (0.05 + energy * 0.3);
+      const R = Math.min(W, H) * 0.75;
+      for (const s of this.stars) {
+        const ang = s.a + this.rot * (1.4 - s.r);
+        g.fillStyle = `rgba(200,215,255,${(0.12 + 0.3 * Math.sin(t * 1.4 + s.ph) ** 2).toFixed(3)})`;
+        g.fillRect(W / 2 + Math.cos(ang) * s.r * R, H / 2 + Math.sin(ang) * s.r * R * 0.7, 1.5, 1.5);
+      }
+      for (let n = 21; n <= 108; n++) { const [x, y] = this.pos(n); g.fillStyle = col(n, 55, 0.22); g.beginPath(); g.arc(x, y, 2, 0, TAU); g.fill(); }
+      g.lineWidth = 2;
+      for (let i = 1; i < this.trail.length; i++) {
+        const a = this.trail[i - 1], b = this.trail[i], k = 1 - (t - b.t) / 7;
+        if (k <= 0) continue;
+        const [x1, y1] = this.pos(a.n), [x2, y2] = this.pos(b.n);
+        const gr = g.createLinearGradient(x1, y1, x2, y2);
+        gr.addColorStop(0, col(a.n, 62, k * 0.75)); gr.addColorStop(1, col(b.n, 62, k * 0.75));
+        g.strokeStyle = gr; g.beginPath(); g.moveTo(x1, y1);
+        g.quadraticCurveTo((x1 + x2) / 2 * 0.75 + W / 2 * 0.25, (y1 + y2) / 2 * 0.75 + H / 2 * 0.25, x2, y2); g.stroke();
+      }
+      for (const s of this.trail) {
+        const age = t - s.t;
+        if (age > 2.5 || active.has(s.n)) continue;
+        const k = 1 - age / 2.5, [x, y] = this.pos(s.n);
+        glow(x, y, (10 + s.v / 6) * k + 4, s.n, k * 0.7);
+      }
+      for (const a of active.values()) {
+        const [x, y] = this.pos(a.n), r = 12 + a.v / 3.5 + Math.sin(t * 6 + a.n) * 2;
+        glow(x, y, r * 1.6, a.n, 0.9);
+        g.strokeStyle = col(a.n, 88, 0.75); g.lineWidth = 1.2; g.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const an = k * Math.PI / 4 + t * 0.6, l = r * (k % 2 ? 1.1 : 1.8);
+          g.moveTo(x - Math.cos(an) * l, y - Math.sin(an) * l); g.lineTo(x + Math.cos(an) * l, y + Math.sin(an) * l);
+        }
+        g.stroke();
+      }
+      const cr = Math.min(W, H) * (0.06 + energy * 0.25);
+      const gr = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, cr);
+      gr.addColorStop(0, `rgba(255,240,220,${Math.min(0.55, 0.15 + energy)})`); gr.addColorStop(1, "rgba(255,230,200,0)");
+      g.fillStyle = gr; g.beginPath(); g.arc(W / 2, H / 2, cr, 0, TAU); g.fill();
+    },
+  };
+
+  const FX = [streams, fireworks, ripples, mandala, aurora, galaxy];
+  if (!(mode >= 0 && mode < FX.length)) mode = 0;
+
+  // bicí: kopák a tomy = záře zespodu, virbl/tlesk = prstenec, činely = jiskry, crash = záblesk
+  const DRUM_KIND = { kick: "low", toml: "low", tomm: "low", tomh: "low", congal: "low",
+    snare: "snap", clap: "snap", rim: "snap", congah: "snap", crash: "crash" };
+  function drumLayer(t) {
+    for (let i = drums.length - 1; i >= 0; i--) {
+      const d = drums[i], age = t - d.t, k = 1 - age / d.life, a = d.v / 127;
+      if (k <= 0) { drums.splice(i, 1); continue; }
+      if (d.kind === "low") {
+        const r = Math.max(W, H) * 0.75, gr = g.createRadialGradient(W / 2, H * 1.08, 0, W / 2, H * 1.08, r);
+        gr.addColorStop(0, `rgba(255,${d.role === "kick" ? 110 : 160},80,${(0.5 * a * k).toFixed(3)})`); gr.addColorStop(1, "rgba(255,90,60,0)");
+        g.fillStyle = gr; g.fillRect(0, 0, W, H);
+      } else if (d.kind === "snap") {
+        g.strokeStyle = `rgba(255,255,255,${(0.75 * a * k).toFixed(3)})`; g.lineWidth = 1 + 4 * k;
+        g.beginPath(); g.arc(W / 2, H / 2, age * Math.max(W, H) * 1.1, 0, TAU); g.stroke();
+      } else if (d.kind === "crash") {
+        g.fillStyle = `rgba(255,250,235,${(0.3 * a * k).toFixed(3)})`; g.fillRect(0, 0, W, H);
+      } else {
+        g.fillStyle = `rgba(255,255,255,${(a * k).toFixed(3)})`;
+        for (const [x, y] of d.pts) { const s = 1 + 2.5 * k; g.fillRect(x * W - s / 2, y * H - s * 2.5, s, s * 5); g.fillRect(x * W - s * 2.5, y * H - s / 2, s * 5, s); }
+      }
+    }
+  }
+
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (w !== W || h !== H) {
+      W = w; H = h; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.fillStyle = "#04050a"; g.fillRect(0, 0, W, H);
+    }
+  }
+  function loop() {
+    if (!running) return;
+    requestAnimationFrame(loop);
+    resize();
+    if (!W || !H) return;
+    const t = now(), dt = Math.min(0.05, last ? t - last : 0.016);
+    last = t;
+    if (analyser) {
+      analyser.getFloatTimeDomainData(wave);
+      let s = 0; for (let i = 0; i < wave.length; i += 4) s += wave[i] * wave[i];
+      energy = energy * 0.85 + Math.min(1, Math.sqrt(s / (wave.length / 4)) * 4) * 0.15;
+    }
+    g.save();
+    FX[mode].frame(t, dt);
+    g.globalCompositeOperation = "lighter";
+    drumLayer(t);
+    g.restore();
+  }
+
+  return {
+    get mode() { return mode; },
+    get colorMode() { return colorMode; },
+    init(c) { canvas = c; g = c.getContext("2d"); },
+    setAnalyser(a) { analyser = a; freq = new Uint8Array(a.frequencyBinCount); wave = new Float32Array(a.fftSize); },
+    noteOn(n, v) { const t = now(); active.set(n, { n, v, t }); if (running) FX[mode].on(n, v, t); },
+    noteSus() {},
+    noteOff(n) { const a = active.get(n); if (!a) return; active.delete(n); if (running) FX[mode].off(n, now(), a); },
+    drum(role, v) {
+      if (!running) return;
+      const kind = DRUM_KIND[role] || "spark";
+      drums.push({ role, kind, v, t: now(), life: kind === "crash" ? 0.9 : kind === "spark" ? 0.35 : 0.5,
+        pts: kind === "spark" ? Array.from({ length: 14 }, () => [Math.random(), Math.random() * 0.6]) : null });
+    },
+    start() {
+      if (running) return;
+      running = true; last = 0; drums.length = 0;
+      FX[mode].reset();
+      W = 0; requestAnimationFrame(loop);
+    },
+    stop() { running = false; },
+    setMode(i) { mode = i; store.set("viz", i); FX[mode].reset(); if (g) { g.globalCompositeOperation = "source-over"; g.fillStyle = "#04050a"; g.fillRect(0, 0, W, H); } },
+    setColor(m) { colorMode = m; store.set("vizColor", m); },
+  };
+})();
+
 // ═════════════════════════ UI ═════════════════════════
 const keyEls = {};
 function buildKeyboard() {
@@ -1284,7 +1819,10 @@ function buildKeyboard() {
     keyEls[n] = el;
   }
 }
-function keyVisual(n, state) {
+function keyVisual(n, state, v) {
+  if (state === "on") Viz.noteOn(n, v ?? 90);
+  else if (state === "sus") Viz.noteSus(n);
+  else Viz.noteOff(n);
   const el = keyEls[n]; if (!el) return;
   el.classList.toggle("on", state === "on");
   el.classList.toggle("sus", state === "sus");
@@ -1319,7 +1857,8 @@ function renderPads() {
   $("learnBtn").textContent = learnMode ? t("learnDone") : t("learn");
   $("learnBtn").classList.toggle("primary", learnMode);
 }
-function flashPad(id) {
+function flashPad(id, v = 100) {
+  Viz.drum(id, v);
   const el = padEls[id]; if (!el) return;
   el.classList.add("hit");
   clearTimeout(el._t);
@@ -1349,6 +1888,7 @@ function renderSongs() {
   $("songList").innerHTML = songs.length ? songs.map(s => songRow(s, false)).join("") : `<div class="empty">${esc(t("songsEmpty"))}</div>`;
   $("sharedCard").hidden = !sharedSong;
   $("sharedList").innerHTML = sharedSong ? songRow(sharedSong, true) : "";
+  renderVizSongs();
 }
 function onSongClick(e) {
   const btn = e.target.closest("button[data-act]"); if (!btn) return;
@@ -1379,6 +1919,71 @@ function showTab(name) {
   document.querySelectorAll("nav.tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   $("view-play").hidden = name !== "play";
   $("view-songs").hidden = name !== "songs";
+  $("view-viz").hidden = name !== "viz";
+  name === "viz" ? Viz.start() : Viz.stop();
+  if (name === "viz") renderVizSongs();
+}
+
+// ── výběr nástroje (257 zvuků): skupiny, hledání, předchozí/další ──
+const ORDERED = [...INSTRUMENTS.filter(d => d.fav),
+  ...INSTRUMENTS.filter(d => !d.fav).sort((a, b) => a.prog - b.prog || (a.set === "mk" ? -1 : 1))];
+const SOUND_COUNT = INSTRUMENTS.filter(d => !d.fav).length + 1;   // + koncertní křídlo
+function instOptions(filter = "", ensure = null) {
+  const q = filter.trim().toLowerCase();
+  const ok = d => !q || instName(d.id).toLowerCase().includes(q) || (d.sf || "").replace(/_/g, " ").includes(q);
+  const opt = d => `<option value="${esc(d.id)}">${esc(instName(d.id))}</option>`;
+  let html = "", count = 0;
+  const fav = ORDERED.filter(d => d.fav && ok(d));
+  if (fav.length) { html += `<optgroup label="★ ${esc(t("favorites"))}">${fav.map(opt).join("")}</optgroup>`; count += fav.length; }
+  const fams = I18N[lang].fam || I18N.en.fam;
+  for (let f = 0; f < 16; f++) {
+    const items = ORDERED.filter(d => !d.fav && (d.prog >> 3) === f && ok(d));
+    if (items.length) { html += `<optgroup label="${esc(fams[f])}">${items.map(opt).join("")}</optgroup>`; count += items.length; }
+  }
+  if (ensure && INST_BY_ID.has(ensure) && !ok(INST_BY_ID.get(ensure))) html = opt(INST_BY_ID.get(ensure)) + html;
+  return { html, count };
+}
+function renderInstSelect() {
+  const cur = $("instSel").value || mainInst?.id || store.get("inst", "grand");
+  const q = $("instSearch").value;
+  const { html, count } = instOptions(q, cur);
+  $("instSel").innerHTML = html;
+  $("instSel").value = INST_BY_ID.has(cur) ? cur : "grand";
+  $("instCount").textContent = q.trim() ? count + " / " + SOUND_COUNT : t("instCount", { n: SOUND_COUNT });
+}
+function pickInstrument(id) {
+  if (!INST_BY_ID.has(id)) return;
+  $("instSel").value = id;
+  if ($("instSel").value !== id) { $("instSearch").value = ""; renderInstSelect(); $("instSel").value = id; }
+  if (ctx) selectInstrument(id);
+}
+function stepInstrument(dir) {
+  const i = ORDERED.findIndex(d => d.id === $("instSel").value);
+  pickInstrument(ORDERED[(i + dir + ORDERED.length) % ORDERED.length].id);
+}
+
+// ── ovládání vizualizace ──
+function renderVizChips() {
+  const names = I18N[lang].viz || I18N.en.viz;
+  $("vizChips").innerHTML = names.map((nm, i) => `<button data-viz="${i}" class="${i === Viz.mode ? "active" : ""}">${esc(nm)}</button>`).join("");
+  $("vizName").textContent = names[Viz.mode];
+  fillSelect($("vizColor"), [["pc", t("colorPc")], ["pitch", t("colorPitch")]], Viz.colorMode);
+}
+function renderVizSongs() {
+  const cur = $("vizSongSel").value;
+  const list = [...(sharedSong ? [sharedSong] : []), ...songs];
+  fillSelect($("vizSongSel"), [["", t("vizNoSong")], ...list.map(s => [s.id, s.name])], list.some(s => s.id === cur) ? cur : (list[0]?.id ?? ""));
+  $("vizSongBtn").textContent = player ? "■" : "▶";
+  $("vizSongBtn").disabled = !list.length;
+}
+function toggleVizSong() {
+  if (!ctx) { $("startOverlay").style.display = "flex"; return; }
+  if (player) { stopSong(); renderVizSongs(); return; }
+  const id = $("vizSongSel").value;
+  const song = sharedSong?.id === id ? sharedSong : songs.find(s => s.id === id);
+  if (!song) return;
+  playSong(song, { onEnd: () => setTimeout(renderVizSongs, 0) });
+  renderVizSongs();
 }
 
 function fillSelect(sel, items, value) {
@@ -1412,17 +2017,23 @@ function applyLang() {
   document.title = t("title");
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   const keep = id => $(id).value || undefined;
-  fillSelect($("instSel"), INSTRUMENTS.map(i => [i.id, instName(i.id)]), keep("instSel") ?? store.get("inst", "grand"));
-  fillSelect($("layerSel"), [["none", t("none")], ...INSTRUMENTS.map(i => [i.id, instName(i.id)])], keep("layerSel") ?? store.get("layer", "none"));
+  $("instSearch").placeholder = t("search");
+  $("instPrev").title = t("prevInst"); $("instNext").title = t("nextInst");
+  renderInstSelect();
+  const layerCur = keep("layerSel") ?? store.get("layer", "none");
+  $("layerSel").innerHTML = `<option value="none">${esc(t("none"))}</option>` + instOptions().html;
+  $("layerSel").value = INST_BY_ID.has(layerCur) ? layerCur : "none";
   fillSelect($("kitSel"), KITS.map(k => [k.id, kitName(k)]), keep("kitSel") ?? store.get("kit", "LM-2"));
   fillSelect($("drumChSel"), [["10", t("chStd")], ...Array.from({ length: 16 }, (_, i) => [String(i + 1), t("ch", { n: i + 1 })]).filter(([v]) => v !== "10"), ["none", t("onlyLearned")]], keep("drumChSel") ?? store.get("drumCh", "10"));
   fillSelect($("transSel"), Array.from({ length: 25 }, (_, i) => [String(i - 12), t("semis", { n: (i - 12 > 0 ? "+" : "") + (i - 12) })]), keep("transSel") ?? String(store.get("trans", 0)));
   for (const s of ["langSel", "langSel2"]) fillSelect($(s), LANGS, lang);
   ["masterVol","revAmt","revLen","drumVol","layerVol","velCurve"].forEach(id => { $(id + "V").textContent = rangeFmt(id, +$(id).value); });
   renderKeysHint(); renderMidiStatus(); renderRecBtn(); renderPads(); renderSongs();
+  renderVizChips(); renderVizSongs();
 }
 
 function initUI() {
+  Viz.init($("vizCanvas"));
   buildKeyboard();
   applyLang();
   transpose = +$("transSel").value;
@@ -1435,6 +2046,25 @@ function initUI() {
 
   for (const s of ["langSel", "langSel2"]) $(s).onchange = e => { lang = e.target.value; store.set("lang", lang); applyLang(); };
   $("instSel").onchange = e => selectInstrument(e.target.value);
+  $("instSearch").oninput = renderInstSelect;
+  $("instSearch").onkeydown = e => {
+    if (e.key !== "Enter") return;
+    const first = [...$("instSel").options].find(o => o.parentElement.tagName === "OPTGROUP");
+    if (first) pickInstrument(first.value);
+  };
+  $("instPrev").onclick = e => { e.preventDefault(); stepInstrument(-1); };
+  $("instNext").onclick = e => { e.preventDefault(); stepInstrument(1); };
+  $("vizChips").onclick = e => {
+    const b = e.target.closest("button[data-viz]"); if (!b) return;
+    Viz.setMode(+b.dataset.viz); renderVizChips();
+    document.activeElement?.blur();   // aby mezerník (sustain) nemačkal tlačítko
+  };
+  $("vizColor").onchange = e => Viz.setColor(e.target.value);
+  $("vizSongBtn").onclick = toggleVizSong;
+  $("vizFull").onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else $("vizWrap").requestFullscreen?.().catch(() => {});
+  };
   $("layerSel").onchange = e => selectLayer(e.target.value);
   $("kitSel").onchange = e => selectKit(e.target.value);
   $("drumChSel").onchange = e => store.set("drumCh", e.target.value);
